@@ -1,0 +1,16 @@
+{
+  "appId": "com.aurahealth.telemedicine",
+  "appName": "AuraHealth",
+  "webDir": "out",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 2000,
+      "backgroundColor": "#070b14",
+      "showSpinner": false
+    }
+  }
+}

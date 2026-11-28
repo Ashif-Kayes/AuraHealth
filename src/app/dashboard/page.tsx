@@ -1,0 +1,468 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  HeartPulse,
+  Video,
+  FileText,
+  Calendar,
+  UserCheck,
+  Pill,
+  ArrowRight,
+  ShieldCheck,
+  Clock,
+  Sparkles,
+  PlusCircle,
+  Stethoscope,
+  Activity,
+  Users,
+  Eye,
+  AlertTriangle,
+  MessageSquare,
+} from 'lucide-react';
+import VitalTracker from '@/components/VitalTracker';
+import BodyMap from '@/components/BodyMap';
+import MedicalVault from '@/components/MedicalVault';
+import { AppointmentData, UserSession } from '@/lib/types';
+import { formatDate } from '@/lib/utils';
+import BackButton from '@/components/BackButton';
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<UserSession | null>(null);
+  const [appointments, setAppointments] = useState<AppointmentData[]>([]);
+  const [upcomingAppointment, setUpcomingAppointment] = useState<AppointmentData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showDiagnosticTools, setShowDiagnosticTools] = useState(false);
+
+  useEffect(() => {
+    // 0ms instant hydrate from cache
+    const cachedUser = sessionStorage.getItem('aura_cached_user');
+    const cachedApps = sessionStorage.getItem('aura_cached_appointments');
+    if (cachedUser) {
+      try {
+        const u = JSON.parse(cachedUser);
+        setUser(u);
+        setLoading(false);
+      } catch (e) {}
+    }
+    if (cachedApps) {
+      try {
+        const apps = JSON.parse(cachedApps);
+        setAppointments(apps);
+        const active = apps.find((a: AppointmentData) => a.status === 'CONFIRMED');
+        if (active) setUpcomingAppointment(active);
+      } catch (e) {}
+    }
+
+    async function init() {
+      try {
+        const userRes = await fetch('/api/auth/me');
+        const userData = await userRes.json();
+        if (!userData.user) {
+          router.push('/auth/login');
+          return;
+        }
+        setUser(userData.user);
+        sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
+
+        // Fetch appointments for this user
+        const appRes = await fetch('/api/appointments');
+        const appData = await appRes.json();
+        if (appData.appointments && appData.appointments.length > 0) {
+          setAppointments(appData.appointments);
+          sessionStorage.setItem('aura_cached_appointments', JSON.stringify(appData.appointments));
+          const active = appData.appointments.find((a: AppointmentData) => a.status === 'CONFIRMED');
+          if (active) setUpcomingAppointment(active);
+        }
+      } catch (err) {
+        console.error('Failed to initialize dashboard:', err);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    init();
+  }, [router]);
+
+  if (loading) {
+    return (
+      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
+        <Activity className="w-8 h-8 text-emerald-400 animate-spin" />
+        <p className="text-xs text-slate-400">Loading your health suite...</p>
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------
+  // ADMIN VIEW
+  // ----------------------------------------------------
+  if (user?.role === 'ADMIN') {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <div>
+          <BackButton label="Back to Home" href="/" />
+        </div>
+        <div className="p-8 rounded-3xl glass-card border border-amber-500/30 bg-slate-900/80 text-center max-w-2xl mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-4">
+            <ShieldCheck className="w-8 h-8" />
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">
+            Administrative Access
+          </span>
+          <h2 className="text-2xl font-bold text-white mt-3 mb-2">Welcome to Admin Governance</h2>
+          <p className="text-xs text-slate-300 mb-6">
+            You are signed in with system administrator privileges. Access BMDC doctor profile verifications, clinic analytics, and audit logs.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/admin"
+              className="flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:brightness-110 shadow-lg shadow-amber-500/20 transition-all"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Open Admin Portal</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/prescriptions"
+              className="flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-xs bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all"
+            >
+              <FileText className="w-4 h-4 text-emerald-400" />
+              <span>Review Prescriptions</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------
+  // DOCTOR VIEW
+  // ----------------------------------------------------
+  if (user?.role === 'DOCTOR') {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <div>
+          <BackButton label="Back" />
+        </div>
+        {/* Doctor Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-xs font-semibold text-cyan-400 uppercase tracking-wider">
+                Physician Practice Portal
+              </span>
+              <span className="px-2 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30 flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3" />
+                BMDC Verified
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+              Welcome, Dr. {user.name}
+            </h1>
+            <p className="text-xs text-slate-400 mt-1">
+              {user.doctorProfile?.specialization || 'Consultant Physician'} • {user.doctorProfile?.hospital || 'General Hospital'} • Reg: {user.doctorProfile?.bmdcRegNum || 'BMDC-PENDING'}
+            </p>
+          </div>
+
+          {/* Quick Doctor Actions */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/prescriptions/create"
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Write E-Prescription</span>
+            </Link>
+
+            <Link
+              href="/prescriptions"
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all"
+            >
+              <FileText className="w-4 h-4 text-cyan-400" />
+              <span>Prescription Vault</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Doctor's Upcoming Telemedicine Consultations */}
+        <div className="p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/40 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Video className="w-5 h-5 text-emerald-400" />
+                <span>Patient Teleconsultations & Appointments</span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                Patients who have booked video consultation slots with your clinic.
+              </p>
+            </div>
+            <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">
+              {appointments.length} Total
+            </span>
+          </div>
+
+          {appointments.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              {appointments.map((apt) => (
+                <div
+                  key={apt.id}
+                  className="p-5 rounded-2xl glass-card border border-white/10 hover:border-emerald-500/30 transition-all bg-white/[0.02] flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center font-bold text-sm">
+                          {apt.patient?.name ? apt.patient.name.charAt(0) : 'P'}
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-bold text-white">{apt.patient?.name || 'Patient'}</h4>
+                          <span className="text-[11px] text-slate-400">{apt.patient?.email}</span>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                        {apt.status}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-slate-300 space-y-1 bg-white/5 p-3 rounded-xl mt-2">
+                      <div className="flex items-center gap-1.5 text-slate-300">
+                        <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Date: {apt.appointmentDate}</span>
+                        <span className="text-slate-500">•</span>
+                        <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Time: {apt.timeSlot}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 italic mt-1">
+                        &quot;{apt.problemDescription || 'General Medical Consultation'}&quot;
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+                    <Link
+                      href={`/consult/${apt.id}`}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Start Video Call</span>
+                    </Link>
+
+                    <Link
+                      href="/followup"
+                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-teal-500/10 hover:bg-teal-500/20 text-teal-300 border border-teal-500/30 transition-all"
+                      title="৭ দিনের ফ্রি ফলো-আপ চ্যাট"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>ফলো-আপ</span>
+                    </Link>
+
+                    <Link
+                      href={`/prescriptions/create?patientId=${apt.patientId}&appointmentId=${apt.id}`}
+                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition-all"
+                      title="Write Rx"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Write Rx</span>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-8 text-center rounded-2xl bg-white/[0.01] border border-dashed border-white/10">
+              <Users className="w-8 h-8 text-slate-600 mx-auto mb-2" />
+              <p className="text-xs text-slate-400">No appointments booked yet.</p>
+            </div>
+          )}
+        </div>
+
+        {/* Diagnostic Tools Toggle for Doctor's Reference */}
+        <div className="p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/40">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Stethoscope className="w-5 h-5 text-teal-400" />
+                <span>Clinical Diagnostic References (Anatomical Map & Vitals)</span>
+              </h3>
+              <p className="text-xs text-slate-400">
+                Explore the anatomical triage map and vital monitoring suite.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowDiagnosticTools(!showDiagnosticTools)}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-all"
+            >
+              {showDiagnosticTools ? 'Hide Diagnostic Tools' : 'Show Diagnostic Tools'}
+            </button>
+          </div>
+
+          {showDiagnosticTools && (
+            <div className="space-y-6 pt-4 border-t border-white/10">
+              <BodyMap />
+              <VitalTracker />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------
+  // PATIENT VIEW (Default)
+  // ----------------------------------------------------
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      {/* Patient Greeting & Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 sm:p-7 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
+              Personal Health Intelligence Suite
+            </span>
+            <span className="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">
+              Patient Live Sync
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Welcome back, {user?.name || 'Patient'}
+          </h1>
+          <p className="text-xs text-slate-400 mt-1 max-w-xl">
+            Your daily vitals, physiological body map, and encrypted medical vault are all up to date.
+          </p>
+        </div>
+
+        {/* Live Patient Health Intelligence Status Badge */}
+        <div className="flex items-center gap-3 bg-white/5 p-3.5 sm:p-4 rounded-2xl border border-white/10 shrink-0">
+          <div className="flex flex-col text-left sm:text-right">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Health Suite Active
+            </span>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="flex h-2 w-2 relative">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              </span>
+              <span className="text-xs font-bold text-emerald-400">
+                All Vitals Synchronized
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400 mt-0.5">
+              Encrypted Vault &bull; 24/7 Rapid Emergency Connected
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* HIGH PRIORITY: PROMINENT LARGE RED SOS EMERGENCY CARD */}
+      {/* ========================================================================= */}
+      <div className="relative overflow-hidden p-6 sm:p-7 rounded-3xl bg-gradient-to-r from-red-950/80 via-rose-950/50 to-slate-900/90 border-2 border-red-500/50 shadow-[0_0_35px_rgba(239,68,68,0.25)] flex flex-col lg:flex-row lg:items-center justify-between gap-5 group">
+        <div className="flex items-start sm:items-center gap-4 z-10">
+          {/* Big Red Glowing Icon */}
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-red-500 text-white flex items-center justify-center shrink-0 shadow-[0_0_25px_rgba(239,68,68,0.6)] border-2 border-red-400/50 group-hover:scale-105 transition-transform">
+            <AlertTriangle className="w-7 h-7 sm:w-8 sm:h-8 animate-pulse text-white" />
+          </div>
+
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="flex h-2.5 w-2.5 relative">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-80"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
+              </span>
+              <span className="text-xs font-extrabold uppercase tracking-wider text-red-400">
+                জরুরি স্বাস্থ্য সহায়তা (24/7 Rapid Emergency Care)
+              </span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+              <span>ইমার্জেন্সি এসওএস ব্রডকাস্ট (Emergency SOS)</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl leading-relaxed">
+              জরুরি শারীরিক অসুস্থতা বা দুর্ঘটনায় ১-ট্যাপে পরিবারের কাছে লাইভ জিপিএস লোকেশনসহ WhatsApp ও SMS পাঠান অথবা ৯৯৯ জাতীয় অ্যাম্বুলেন্স কল করুন।
+            </p>
+          </div>
+        </div>
+
+        {/* Large Eye-Catching Action Buttons */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0 z-10">
+          <Link
+            href="/emergency"
+            prefetch={true}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl font-black text-sm sm:text-base bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-xl shadow-red-600/40 border-2 border-red-400/50 hover:shadow-[0_0_30px_rgba(239,68,68,0.7)] transition-all active:scale-95 cursor-pointer select-none"
+          >
+            <span className="text-lg">🚨</span>
+            <span>জরুরি SOS চালু করুন</span>
+            <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+          </Link>
+
+          <a
+            href="tel:999"
+            className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-xs font-bold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all text-center"
+            title="জাতীয় জরুরি সেবা ৯৯৯ (অ্যাম্বুলেন্স)"
+          >
+            <span>📞 ৯৯৯ অ্যাম্বুলেন্স</span>
+          </a>
+        </div>
+      </div>
+
+      {/* Active Teleconsultation Banner if appointment exists */}
+      {upcomingAppointment && (
+        <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/60 via-slate-900/90 to-cyan-950/60 border border-emerald-500/40 shadow-xl shadow-emerald-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 animate-pulse">
+              <Video className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  Confirmed Teleconsultation
+                </span>
+                <span className="px-2 py-0.5 text-[9px] font-bold rounded bg-emerald-500 text-slate-950">
+                  Ready to Join
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-white">
+                With {upcomingAppointment.doctor?.user?.name || 'Dr. M. A. Rashid'} (
+                {upcomingAppointment.doctor?.specialization || 'Cardiologist'})
+              </h3>
+              <p className="text-xs text-slate-300">
+                Date: {upcomingAppointment.appointmentDate} • Time: {upcomingAppointment.timeSlot} • Room: {upcomingAppointment.meetingRoomId}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/followup"
+              className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl font-bold text-xs bg-teal-500/20 text-teal-300 hover:bg-teal-500/30 border border-teal-500/40 transition-all"
+              title="৭ দিনের ফ্রি ফলো-আপ চ্যাট"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>💬 ৭ দিনের ফ্রি ফলো-আপ চ্যাট</span>
+            </Link>
+
+            <Link
+              href={`/consult/${upcomingAppointment.id}`}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-lg shadow-emerald-500/30 transition-all"
+            >
+              <Video className="w-4 h-4" />
+              <span>Join HD Video Consultation</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Section 1: Dynamic Vital Tracker & Recharts Analytics */}
+      <VitalTracker />
+
+      {/* Section 2: Interactive SVG Body Map */}
+      <BodyMap />
+
+      {/* Section 3: Medical Vault & Digital Timeline */}
+      <MedicalVault />
+    </div>
+  );
+}

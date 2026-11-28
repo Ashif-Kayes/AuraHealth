@@ -1,0 +1,419 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id                    String               @id @default(uuid())
+  name                  String
+  email                 String               @unique
+  password              String
+  phone                 String?
+  role                  String               @default("PATIENT") // PATIENT, DOCTOR, ADMIN
+  avatar                String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  doctorProfile         DoctorProfile?
+  medicalIdCard         MedicalIdCard?
+  vitals                VitalRecord[]
+  vaultDocuments        MedicalDocument[]
+  appointmentsAsPatient Appointment[]        @relation("PatientAppointments")
+  prescriptionsReceived Prescription[]       @relation("PatientPrescriptions")
+  medications           MedicationSchedule[]
+  emergencyContacts     EmergencyContact[]
+  emergencyAlerts       EmergencySosAlert[]
+  bloodRequests         BloodRequest[]
+  diagnosticBookings    HomeDiagnosticBooking[]
+  aiLabAnalyses         AiLabReportAnalysis[]
+  patientFollowups      FollowupChatThread[] @relation("PatientFollowupThreads")
+  triageRecords         SymptomTriageRecord[] @relation("UserTriageRecords")
+  pharmacyOrders        PharmacyOrder[]      @relation("UserPharmacyOrders")
+}
+
+model DoctorProfile {
+  id                 String        @id @default(uuid())
+  userId             String        @unique
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bmdcRegNum         String        @unique
+  certificateUrl     String?
+  specialization     String
+  department         String
+  degrees            String
+  experienceYears    Int           @default(5)
+  hospital           String
+  consultationFee    Float         @default(800.0)
+  rating             Float         @default(4.8)
+  totalReviews       Int           @default(12)
+  bio                String?
+  verificationStatus String        @default("PENDING") // PENDING, VERIFIED, REJECTED
+  verificationNotes  String?
+  availableDays      String        @default("Sat, Sun, Mon, Tue, Wed")
+  timeSlots          String        @default("10:00 AM, 11:30 AM, 03:00 PM, 05:00 PM, 07:30 PM")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  appointments       Appointment[] @relation("DoctorAppointments")
+  prescriptions      Prescription[] @relation("DoctorPrescriptions")
+  doctorFollowups    FollowupChatThread[] @relation("DoctorFollowupThreads")
+}
+
+model VitalRecord {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String   // BP, GLUCOSE, WEIGHT, HEART_RATE
+  systolic   Float?   // for BP
+  diastolic  Float?   // for BP
+  value      Float    // numerical value
+  unit       String   // mmHg, mg/dL, kg, bpm
+  status     String?  // Normal, Elevated, High, Optimal
+  notes      String?
+  recordedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+}
+
+model MedicalDocument {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  category     String   // PRESCRIPTION, LAB_REPORT, VACCINE, DISCHARGE_SUMMARY
+  fileUrl      String
+  fileType     String   // application/pdf, image/png, image/jpeg
+  fileSize     Int      // bytes
+  doctorName   String?
+  hospital     String?
+  documentDate DateTime @default(now())
+  notes        String?
+  createdAt    DateTime @default(now())
+}
+
+model Appointment {
+  id                 String        @id @default(uuid())
+  patientId          String
+  patient            User          @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId           String
+  doctor             DoctorProfile @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
+  appointmentDate    String        // YYYY-MM-DD
+  timeSlot           String        // e.g. "10:00 AM"
+  status             String        @default("CONFIRMED") // CONFIRMED, COMPLETED, CANCELLED
+  problemDescription String?
+  consultationType   String        @default("VIDEO")     // VIDEO, IN_PERSON
+  consultationFee    Float         @default(800.0)
+  isPaid             Boolean       @default(true)
+  meetingRoomId      String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  prescription       Prescription?
+  followupThread     FollowupChatThread?
+
+  @@unique([doctorId, appointmentDate, timeSlot])
+}
+
+model Prescription {
+  id             String        @id @default(uuid())
+  appointmentId  String?       @unique
+  appointment    Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  patientId      String
+  patient        User          @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId       String
+  doctor         DoctorProfile @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
+  diagnosis      String
+  medicines      String        // JSON stringified array of medicines
+  investigations String?       // Tests suggested
+  advice         String?       // Lifestyle / Diet advice
+  nextVisitDays  Int?          // Follow-up after X days
+  pharmacyOrders PharmacyOrder[] @relation("PrescriptionPharmacyOrders")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model MedicationSchedule {
+  id            String    @id @default(uuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medicineName  String
+  dosage        String    // e.g. 500mg, 1 tablet
+  color         String    @default("emerald") // emerald, cyan, amber, rose, indigo
+  timing        String    // MORNING, NOON, EVENING, NIGHT
+  timeString    String    // e.g. "08:00 AM"
+  withFood      Boolean   @default(true)
+  daysRemaining Int       @default(7)
+  isActive      Boolean   @default(true)
+  lastTaken     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  actorRole String
+  details   String
+  timestamp DateTime @default(now())
+}
+
+model EmergencyContact {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  relationship String   // Father, Mother, Spouse, Sibling, Friend, Guardian
+  phone        String
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model EmergencySosAlert {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  latitude        Float?
+  longitude       Float?
+  locationAddress String?
+  status          String   @default("DISPATCHED") // DISPATCHED, RESOLVED, CANCELLED
+  bloodGroup      String?
+  notes           String?
+  createdAt       DateTime @default(now())
+}
+
+model BloodDonor {
+  id             String    @id @default(uuid())
+  name           String
+  bloodGroup     String    // A+, A-, B+, B-, AB+, AB-, O+, O-
+  district       String    // Dhaka, Chittagong, Sylhet, Rajshahi, Khulna, etc.
+  area           String    // Dhanmondi, Mirpur, Uttara, Banani, etc.
+  phone          String
+  lastDonation   DateTime?
+  isAvailable    Boolean   @default(true)
+  totalDonations Int       @default(1)
+  createdAt      DateTime  @default(now())
+}
+
+model BloodRequest {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patientName    String
+  bloodGroup     String   // A+, B+, O+, AB+, etc.
+  hospitalName   String
+  district       String
+  bagsNeeded     Int      @default(1)
+  contactNumber  String
+  urgencyReason  String?
+  neededDate     String   @default("Today (আজকেই)")
+  status         String   @default("URGENT") // URGENT, FULFILLED, CANCELLED
+  createdAt      DateTime @default(now())
+}
+
+model LabTestCatalog {
+  id                   String   @id @default(uuid())
+  name                 String   // e.g. "Complete Blood Count (CBC)", "Lipid Profile", "HbA1c"
+  code                 String   @unique // e.g. "CBC", "LIPID", "HBA1C", "CREATININE", "SGPT"
+  category             String   // Hematology, Biochemistry, Diabetes, Kidney, Liver, Thyroid
+  categoryBn           String?  // রক্ত পরীক্ষা, ডায়াবেটিস, কিডনি, লিভার, থাইরয়েড
+  description          String   // Description in English
+  descriptionBn        String?  // সহজ বাংলায় পরীক্ষার বিবরণ
+  sampleType           String   // Blood (EDTA), Serum, Fluoride, Urine
+  sampleTypeBn         String?  // রক্তের স্যাম্পল, প্রস্রাবের স্যাম্পল
+  fastingRequired      Boolean  @default(false) // 8-10 hours fasting needed?
+  fastingInstructions  String?  // e.g. "৮-১০ ঘণ্টা খালি পেটে থাকতে হবে (শুধু পানি পান করা যাবে)"
+  reportDeliveryHours  Int      @default(12) // Report ready time
+  price                Float    // in BDT
+  parameters           String   // JSON array of tested parameter names
+  popular              Boolean  @default(false)
+  createdAt            DateTime @default(now())
+}
+
+model HomeDiagnosticBooking {
+  id                  String   @id @default(uuid())
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookingNumber       String   @unique // e.g. "AURA-LAB-7841"
+  patientName         String
+  patientPhone        String
+  patientAge          Int?
+  patientGender       String?  // MALE, FEMALE, OTHER
+  address             String   // Detailed home address (Flat, Road, Area, Thana)
+  city                String   @default("Dhaka")
+  preferredDate       String   // YYYY-MM-DD
+  timeSlot            String   // e.g. "07:30 AM - 09:00 AM (সকাল খালি পেট)"
+  testsJson           String   // JSON array of selected tests { id, name, code, price }
+  totalAmount         Float    // Total cost in BDT
+  collectionFee       Float    @default(0.0) // Free home collection promo or nominal fee
+  paymentMethod       String   @default("CASH_ON_COLLECTION") // CASH_ON_COLLECTION, BKASH
+  paymentStatus       String   @default("PENDING") // PENDING, PAID
+  status              String   @default("BOOKED") // BOOKED, TECHNICIAN_ASSIGNED, SAMPLE_COLLECTED, IN_LAB, COMPLETED, CANCELLED
+  technicianName      String?  // Assigned Lab Technician e.g. "মোঃ তানভীর আহমেদ (ল্যাব টেকনিশিয়ান)"
+  technicianPhone     String?  // Technician phone number
+  technicianArriving  String?  // Estimated arrival time
+  sampleBarcodes      String?  // Sample barcode numbers
+  vaultDocumentId     String?  // ID of MedicalDocument created when report is uploaded/generated
+  reportSummary       String?  // Quick report notes
+  notes               String?  // Patient instructions (e.g. "কলিং বেল নষ্ট, ফোনে কল দিবেন")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model AiLabReportAnalysis {
+  id                       String   @id @default(uuid())
+  userId                   String
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportTitle              String   // e.g. "Complete Blood Count & Liver Panel"
+  testCategory             String   // Hematology, Biochemistry, etc.
+  reportDate               String   // YYYY-MM-DD
+  patientAge               Int?
+  patientGender            String?
+  findingsCount            Int      @default(0) // Number of abnormal/critical parameters
+  analyzedParametersJson   String   // JSON array of parsed parameters:
+                                   // [{ parameter: "Hemoglobin", value: 9.8, unit: "g/dL", normalRange: "12.0 - 15.5", status: "LOW", bengaliMeaning: "রক্তে হিমোগ্লোবিনের মাত্রা কম", plainExplanationBn: "আপনার শরীরে রক্তস্বল্পতা বা অ্যানিমিয়া দেখা যাচ্ছে...", dietAdviceBn: "কলিজা, কচুশাক, ডালিম, ডিম এবং লাল মাংস খান" }]
+  overallBengaliSummary    String   // Plain Bengali executive summary
+  riskLevel                String   @default("MILD_ATTENTION") // OPTIMAL, MILD_ATTENTION, MODERATE_ALERT, CRITICAL_URGENT
+  lifestyleAdviceBn        String?  // Lifestyle recommendations in Bengali
+  dietaryRecommendationsBn String?  // Dietary recommendations in Bengali
+  questionsForDoctorBn     String?  // 3-4 specific questions patient can ask doctor
+  vaultDocumentId          String?  // Linked MedicalDocument
+  isSavedToVault           Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+
+model FollowupChatThread {
+  id              String            @id @default(uuid())
+  appointmentId   String            @unique
+  appointment     Appointment       @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patientId       String
+  patient         User              @relation("PatientFollowupThreads", fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId        String
+  doctor          DoctorProfile     @relation("DoctorFollowupThreads", fields: [doctorId], references: [id], onDelete: Cascade)
+  expiresAt       DateTime          // 7 days window
+  isActive        Boolean           @default(true)
+  lastMessageAt   DateTime          @default(now())
+  messages        FollowupMessage[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+}
+
+model FollowupMessage {
+  id            String             @id @default(uuid())
+  threadId      String
+  thread        FollowupChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId      String
+  senderName    String
+  senderRole    String             // PATIENT, DOCTOR, BOT
+  text          String
+  attachmentUrl String?
+  messageType   String             @default("TEXT") // TEXT, PRESCRIPTION_UPDATE, DOSE_QUERY, REPORT_SHARE
+  createdAt     DateTime           @default(now())
+}
+
+model SymptomTriageRecord {
+  id                      String   @id @default(uuid())
+  userId                  String
+  user                    User     @relation("UserTriageRecords", fields: [userId], references: [id], onDelete: Cascade)
+  chiefComplaint          String
+  symptomsJson            String   // JSON array of selected symptoms
+  duration                String
+  severity                String   // MILD, MODERATE, SEVERE
+  hasRedFlags             Boolean  @default(false)
+  triageLevel             String   // ROUTINE, URGENT, EMERGENCY
+  recommendedDepartment   String
+  recommendedDepartmentBn String
+  triageReasoningBn       String
+  homeRemediesBn          String?
+  redFlagWarningsBn       String?
+  referredDoctorId        String?
+  createdAt               DateTime @default(now())
+}
+
+model MedicineCatalog {
+  id                String   @id @default(uuid())
+  brandName         String   // e.g. "Napa Extra", "Ace Plus", "Fast", "Maxpro 20", "Nexum 20"
+  genericName       String   // e.g. "Paracetamol + Caffeine", "Esomeprazole Magnesium"
+  strength          String   // e.g. "500mg + 65mg", "20mg", "500mg"
+  dosageForm        String   // Tablet, Capsule, Syrup, Suspension
+  manufacturer      String   // Beximco, Square, Incepta, Acme, Renata, Healthcare
+  unitPrice         Float    // Price per piece in BDT
+  stripSize         Int      @default(10) // Pills per strip
+  stripPrice        Float    // Price per strip in BDT
+  indicationBn      String   // Bengali indication
+  dosageGuidelineBn String   // Bengali dosage guideline
+  category          String   // Fever & Pain, Gastric & Acidity, Antibiotics, etc.
+  inStock           Boolean  @default(true)
+  isPopular         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+}
+
+model PharmacyOrder {
+  id                String        @id @default(uuid())
+  orderNumber       String        @unique // e.g. "RX-DEL-9842"
+  userId            String
+  user              User          @relation("UserPharmacyOrders", fields: [userId], references: [id], onDelete: Cascade)
+  patientName       String
+  patientPhone      String
+  deliveryAddress   String
+  area              String        // e.g. "Dhanmondi, Dhaka"
+  deliveryNote      String?
+  prescriptionId    String?
+  prescriptionRef   Prescription? @relation("PrescriptionPharmacyOrders", fields: [prescriptionId], references: [id], onDelete: SetNull)
+  itemsJson         String        // JSON array of items: [{ medicineId, brandName, genericName, strength, quantity, unitPrice, totalPrice, isGenericSwapped, originalBrand, savings }]
+  subtotal          Float
+  deliveryFee       Float         @default(0) // Free home delivery promo
+  discount          Float         @default(0)
+  totalAmount       Float
+  savingsAmount     Float         @default(0) // Total money saved by generic choice
+  paymentMethod     String        // CASH_ON_DELIVERY | BKASH | NAGAD
+  paymentStatus     String        @default("PENDING") // PENDING | PAID
+  deliveryStatus    String        @default("ORDERED") // ORDERED | PACKING | OUT_FOR_DELIVERY | DELIVERED
+  pharmacyPartner   String        @default("Lazz Pharma (ধানমন্ডি আউটলেট)")
+  estimatedDelivery String        @default("আজকের মধ্যে (২৪ ঘণ্টার এক্সপ্রেস ডেলিভারি)")
+  riderName         String?       @default("মো: রফিকুল ইসলাম (রাইডার আইডি: DH-402)")
+  riderPhone        String?       @default("+880 1712-889922")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+model EmailVerification {
+  id        String   @id @default(uuid())
+  email     String
+  code      String   // 6-digit verification code
+  role      String   @default("PATIENT") // PATIENT or DOCTOR
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model MedicalIdCard {
+  id                       String   @id @default(uuid())
+  userId                   String   @unique
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bloodGroup               String   @default("O+")
+  dateOfBirth              String?  @default("1998-05-14")
+  gender                   String?  @default("Male")
+  weight                   String?  @default("68 kg")
+  height                   String?  @default("5 ft 8 in")
+  allergies                String?  @default("Penicillin (Mild hives), Dust allergy")
+  chronicConditions        String?  @default("Hypertension (Controlled)")
+  currentMedications       String?  @default("Ace 500mg (as needed)")
+  emergencyNotes           String?  @default("In emergency: Check blood pressure first. Allergic to Penicillin.")
+  organDonor               Boolean  @default(true)
+  primaryContactName       String?  @default("Sharif Barman")
+  primaryContactRelation   String?  @default("Brother / Guardian")
+  primaryContactPhone      String?  @default("+880 1712-345678")
+  secondaryContactName     String?  @default("Kayes Ahmed")
+  secondaryContactRelation String?  @default("Close Friend")
+  secondaryContactPhone    String?  @default("+880 1721-945460")
+  hospitalPreference       String?  @default("Dhaka Medical College Hospital / Square Hospital")
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}
+

@@ -1,0 +1,166 @@
+import { NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
+import { hashPassword, createSession } from '@/lib/auth';
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const {
+      name,
+      email,
+      password,
+      role = 'PATIENT',
+      phone,
+      // Doctor specific fields
+      bmdcRegNum,
+      specialization,
+      department,
+      degrees,
+      hospital,
+      consultationFee,
+      experienceYears,
+      bio,
+    } = body;
+
+    if (!name || !email || !password) {
+      return NextResponse.json(
+        { error: 'Name, email, and password are required' },
+        { status: 400 }
+      );
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+
+    // Enforce email verification code check
+    const verifiedRecord = await prisma.emailVerification.findFirst({
+      where: {
+        email: cleanEmail,
+        verified: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!verifiedRecord) {
+      // Check if code was passed directly in body
+      const codeToTest = body.verificationCode || body.code;
+      if (codeToTest) {
+        const directMatch = await prisma.emailVerification.findFirst({
+          where: {
+            email: cleanEmail,
+            code: codeToTest.toString().trim(),
+            expiresAt: { gte: new Date() },
+          },
+        });
+        if (!directMatch) {
+          return NextResponse.json(
+            { error: 'ভুল অথবা মেয়াদোত্তীর্ণ ভেরিফিকেশন কোড। অনুগ্রহ করে সঠিক ৬-সংখ্যার কোডটি যাচাই করুন।' },
+            { status: 400 }
+          );
+        }
+      } else {
+        return NextResponse.json(
+          { error: 'অনুগ্রহ করে প্রথমে আপনার ইমেইলে প্রেরিত ৬-সংখ্যার ভেরিফিকেশন কোডটি যাচাই করুন।' },
+          { status: 400 }
+        );
+      }
+    }
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+    });
+
+    if (existingUser) {
+      return NextResponse.json(
+        { error: 'An account with this email already exists' },
+        { status: 409 }
+      );
+    }
+
+    // Check unique BMDC if registering as Doctor
+    if (role === 'DOCTOR') {
+      if (!bmdcRegNum || !specialization || !department) {
+        return NextResponse.json(
+          { error: 'BMDC registration number, specialization, and department are required for doctors' },
+          { status: 400 }
+        );
+      }
+
+      const existingBmdc = await prisma.doctorProfile.findUnique({
+        where: { bmdcRegNum: bmdcRegNum.trim() },
+      });
+
+      if (existingBmdc) {
+        return NextResponse.json(
+          { error: 'A doctor profile with this BMDC registration number is already registered' },
+          { status: 409 }
+        );
+      }
+    }
+
+    const hashedPassword = await hashPassword(password);
+
+    const user = await prisma.user.create({
+      data: {
+        name,
+        email: email.toLowerCase().trim(),
+        password: hashedPassword,
+        phone,
+        role: role === 'DOCTOR' ? 'DOCTOR' : 'PATIENT',
+      },
+    });
+
+    let doctorProfile = null;
+    if (role === 'DOCTOR') {
+      doctorProfile = await prisma.doctorProfile.create({
+        data: {
+          userId: user.id,
+          bmdcRegNum: bmdcRegNum.trim(),
+          specialization,
+          department,
+          degrees: degrees || 'MBBS',
+          hospital: hospital || 'General Practice',
+          consultationFee: consultationFee ? parseFloat(consultationFee) : 800,
+          experienceYears: experienceYears ? parseInt(experienceYears, 10) : 3,
+          bio: bio || '',
+          verificationStatus: 'PENDING', // Strict rule: starts in PENDING status
+        },
+      });
+
+      // Audit log (NFR-15)
+      await prisma.auditLog.create({
+        data: {
+          action: 'DOCTOR_REGISTRATION_SUBMITTED',
+          actorRole: 'DOCTOR',
+          details: `Doctor ${name} registered with BMDC: ${bmdcRegNum}. Verification status is PENDING awaiting Admin approval.`,
+        },
+      });
+    }
+
+    // Clean up consumed email verification codes
+    await prisma.emailVerification.deleteMany({
+      where: { email: cleanEmail },
+    });
+
+    // Do not create session automatically on registration.
+    // Users must manually sign in using their registered credentials.
+
+    return NextResponse.json({
+      success: true,
+      requiresApproval: role === 'DOCTOR',
+      message:
+        role === 'DOCTOR'
+          ? 'Doctor account created! Your profile is waiting for admin approval. Once approved, you can sign in.'
+          : 'Registration successful! Please sign in with your email and password.',
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        doctorProfile,
+      },
+    });
+  } catch (error: any) {
+    console.error('Registration error:', error);
+    return NextResponse.json({ error: error.message || 'Registration failed' }, { status: 500 });
+  }
+}

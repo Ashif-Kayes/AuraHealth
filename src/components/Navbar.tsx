@@ -1,0 +1,596 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  HeartPulse,
+  UserCheck,
+  FileText,
+  Pill,
+  ShieldCheck,
+  Moon,
+  Sun,
+  LogOut,
+  PlusCircle,
+  ArrowLeft,
+  AlertTriangle,
+  X,
+  ChevronRight,
+  PhoneCall,
+  User,
+  ExternalLink,
+  Menu,
+  Microscope,
+  MessageSquare,
+  ShoppingBag,
+  Building2,
+  QrCode,
+} from 'lucide-react';
+import { UserSession } from '@/lib/types';
+import DigitalMedicalIdModal from '@/components/DigitalMedicalIdModal';
+
+export default function Navbar() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [user, setUser] = useState<UserSession | null>(null);
+  const [isDark, setIsDark] = useState<boolean>(true);
+  const [mounted, setMounted] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [optimisticPath, setOptimisticPath] = useState<string | null>(null);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [showMedicalIdModal, setShowMedicalIdModal] = useState(false);
+
+  // Sync optimistic path and reset navigation progress when path changes
+  useEffect(() => {
+    setOptimisticPath(pathname);
+    setIsNavigating(false);
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  // Lock body scroll when drawer is open
+  useEffect(() => {
+    if (drawerOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [drawerOpen]);
+
+  // Escape key to close drawer
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
+    setMounted(true);
+    // Dark mode state check (FR-19)
+    const savedTheme = localStorage.getItem('aura_theme');
+    if (savedTheme === 'light') {
+      setIsDark(false);
+      document.documentElement.classList.remove('dark');
+      document.documentElement.classList.add('light');
+    } else {
+      setIsDark(true);
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+    }
+
+    // Read cached user immediately for 0ms initial render
+    const cached = sessionStorage.getItem('aura_cached_user');
+    if (cached) {
+      try {
+        setUser(JSON.parse(cached));
+      } catch (e) {}
+    }
+
+    // Prefetch all key portal routes so clicking any button is instantaneous
+    router.prefetch('/admin');
+    router.prefetch('/doctors');
+    router.prefetch('/prescriptions');
+    router.prefetch('/dashboard');
+    router.prefetch('/routine');
+    router.prefetch('/emergency');
+    router.prefetch('/diagnostics');
+    router.prefetch('/followup');
+    router.prefetch('/pharmacy');
+    router.prefetch('/hospitals');
+    router.prefetch('/');
+
+    // Single auth check on mount (avoid repetitive round-trips on every route click)
+    fetch('/api/auth/me')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.user) {
+          setUser(data.user);
+          sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+        } else {
+          setUser(null);
+          sessionStorage.removeItem('aura_cached_user');
+        }
+      })
+      .catch(() => {});
+
+    // Listen for custom login/logout events across pages
+    const handleAuthChange = () => {
+      const updated = sessionStorage.getItem('aura_cached_user');
+      if (updated) {
+        try {
+          setUser(JSON.parse(updated));
+        } catch (e) {}
+      } else {
+        setUser(null);
+      }
+    };
+    window.addEventListener('aura_auth_change', handleAuthChange);
+    return () => window.removeEventListener('aura_auth_change', handleAuthChange);
+  }, [router]);
+
+  const toggleTheme = () => {
+    const nextMode = !isDark;
+    setIsDark(nextMode);
+    if (nextMode) {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+      localStorage.setItem('aura_theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      document.documentElement.classList.add('light');
+      localStorage.setItem('aura_theme', 'light');
+    }
+  };
+
+  const handleLogout = async () => {
+    // Instant optimistic logout - zero waiting
+    sessionStorage.removeItem('aura_cached_user');
+    sessionStorage.removeItem('aura_admin_doctors');
+    sessionStorage.removeItem('aura_admin_analytics');
+    sessionStorage.removeItem('aura_cached_routine');
+    sessionStorage.removeItem('aura_cached_prescriptions');
+    sessionStorage.removeItem('aura_cached_appointments');
+    setUser(null);
+    setDrawerOpen(false);
+    router.push('/');
+    try {
+      await fetch('/api/auth/me', { method: 'POST' });
+    } catch (e) {}
+  };
+
+  useEffect(() => {
+    setIsNavigating(false);
+    setOptimisticPath('');
+  }, [pathname]);
+
+  const handleNavClick = (href: string) => {
+    setDrawerOpen(false);
+    if (pathname !== href) {
+      setOptimisticPath(href);
+      setIsNavigating(true);
+      setTimeout(() => setIsNavigating(false), 300);
+    }
+  };
+
+  if (!mounted) return null;
+
+  // Hide top header completely on the home page as requested
+  if (pathname === '/') return null;
+
+  // Build role-specific navigation links ONLY when logged in
+  interface NavItem {
+    href?: string;
+    label: string;
+    desc: string;
+    icon: React.ElementType;
+    isSos?: boolean;
+    onClick?: () => void;
+    badge?: string;
+  }
+
+  let navLinks: NavItem[] = [];
+
+  if (user) {
+    if (user.role === 'ADMIN') {
+      navLinks = [
+        { href: '/admin', label: 'Admin Governance', desc: 'BMDC Doctor Verification & Audit Logs', icon: ShieldCheck },
+        { href: '/doctors', label: 'Doctor Roster', desc: 'All Registered Medical Practitioners', icon: UserCheck },
+        { href: '/prescriptions', label: 'Prescriptions Audit', desc: 'All System-wide Clinical Prescriptions', icon: FileText },
+      ];
+    } else if (user.role === 'DOCTOR') {
+      navLinks = [
+        { href: '/dashboard', label: 'Doctor Portal', desc: 'Patient Appointments & Video Consultations', icon: HeartPulse },
+        { href: '/followup', label: 'Patient Follow-up Chat', desc: '7-Day Free Post-Consultation Chat', icon: MessageSquare },
+        { href: '/prescriptions/create', label: 'Write Prescription', desc: 'Create and Issue Digital Rx', icon: PlusCircle },
+        { href: '/prescriptions', label: 'Prescriptions', desc: 'View All Patient Prescriptions', icon: FileText },
+        { href: '/doctors', label: 'Doctor Network', desc: 'Specialist Directory & Colleagues', icon: UserCheck },
+      ];
+    } else {
+      // Default: PATIENT
+      navLinks = [
+        { href: '/dashboard', label: 'Health Dashboard', desc: 'Vitals, Physiological Body Map & Analytics', icon: HeartPulse },
+        { href: '/hospitals', label: 'লাইভ বেড ও ICU ফাইন্ডার', desc: 'লাইভ আইসিইউ, সিসিইউ ও ভেন্টিলেটর বেড ট্র্যাকিং', icon: Building2 },
+        {
+          label: 'মেডিকেল আইডি ও QR কার্ড',
+          desc: 'জরুরি রক্তের গ্রুপ, এলার্জি ও প্রিন্টেবল আইডি কার্ড',
+          icon: QrCode,
+          badge: 'কার্ড ভিউ',
+          onClick: () => {
+            setDrawerOpen(false);
+            setShowMedicalIdModal(true);
+          },
+        },
+        { href: '/pharmacy', label: 'E-Pharmacy & Generic Meds', desc: '1-Click Rx Order & Generic Price Comparator', icon: ShoppingBag },
+        { href: '/followup', label: 'Follow-up & AI Triage', desc: '7-Day Free Doctor Chat & Symptom Triage', icon: MessageSquare },
+        { href: '/diagnostics', label: 'Home Diagnostics & AI Lab', desc: 'Home Test Collection & Bengali AI Explainer', icon: Microscope },
+        { href: '/doctors', label: 'Find Doctors', desc: 'BMDC Specialists & Teleconsultation Slots', icon: UserCheck },
+        { href: '/routine', label: 'Pill-Box Routine', desc: 'Medication Alarms & Daily Pill Tracker', icon: Pill },
+        { href: '/prescriptions', label: 'Prescriptions', desc: 'Digital Encrypted Rx Vault & PDF Downloads', icon: FileText },
+      ];
+    }
+  }
+
+  return (
+    <>
+      {/* Instant Top Loading Bar (0ms perceived responsiveness) */}
+      {isNavigating && (
+        <div className="fixed top-0 left-0 right-0 z-[100] h-1.5 overflow-hidden pointer-events-none">
+          <div className="h-full bg-gradient-to-r from-teal-400 via-cyan-300 to-emerald-400 animate-pulse shadow-lg shadow-cyan-400/80 w-full" />
+        </div>
+      )}
+
+      {/* Main Top Header */}
+      <header className="sticky top-0 z-40 w-full backdrop-blur-xl border-b border-slate-200/90 dark:border-cyan-500/20 bg-white/95 dark:bg-[#071733]/95 text-slate-800 dark:text-slate-100 shadow-sm dark:shadow-none transition-colors duration-200">
+        <div className="w-full px-3 sm:px-6 h-16 flex items-center justify-between">
+          {/* Left Section: 3-Line Hamburger Menu + Back Button */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* 3-Line Hamburger Menu Button (No text, 3 horizontal lines) */}
+            {user && (
+              <button
+                onClick={() => setDrawerOpen(true)}
+                className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-900/80 dark:hover:bg-slate-800 dark:text-cyan-400 border border-slate-200 dark:border-cyan-500/30 transition-all duration-150 active:scale-90 shadow-sm group cursor-pointer select-none shrink-0"
+                title="Open Navigation Menu"
+                aria-label="Open Navigation Menu"
+              >
+                <Menu className="w-5 h-5 sm:w-6 sm:h-6 group-hover:scale-110 transition-transform" />
+              </button>
+            )}
+
+            {/* Back Button */}
+            <button
+              onClick={() => (typeof window !== 'undefined' && window.history.length > 1 ? router.back() : router.push(user?.role === 'ADMIN' ? '/admin' : '/dashboard'))}
+              className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-900/80 dark:hover:bg-slate-800 dark:text-cyan-400 dark:hover:text-cyan-300 border border-slate-200 dark:border-cyan-500/30 transition-all duration-150 active:scale-90 shadow-sm group shrink-0 cursor-pointer select-none"
+              title="Go back"
+              aria-label="Go back"
+            >
+              <ArrowLeft className="w-5 h-5 group-hover:-translate-x-0.5 transition-transform duration-150" />
+            </button>
+          </div>
+
+          {/* Middle Spacer - Keeping top bar completely clean */}
+          <div className="flex-1" />
+
+          {/* Right Section: Patient Info & at the VERY FAR RIGHT CORNER: Dark Mode Toggle */}
+          <div className="flex items-center gap-3 sm:gap-4">
+            {/* Patient Name on Top, Logout Option directly underneath */}
+            {user && (
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <div className="flex flex-col items-end text-right">
+                  {/* Patient Name & Role Badge (Prominent Font) */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-tight tracking-tight">
+                      {user.name}
+                    </span>
+                    <span className="text-[10px] uppercase font-bold text-teal-600 dark:text-cyan-400 bg-teal-50 dark:bg-cyan-500/10 px-2 py-0.5 rounded-md border border-teal-500/20 dark:border-cyan-500/30">
+                      {user.role}
+                    </span>
+                  </div>
+
+                  {/* Logout Button directly underneath Patient Name (Bigger, Clear Font) */}
+                  <button
+                    onClick={handleLogout}
+                    title="Log out of AuraHealth"
+                    className="flex items-center gap-1.5 mt-1 text-xs sm:text-sm font-bold text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 hover:underline transition-all duration-150 active:scale-95 cursor-pointer select-none"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Logout</span>
+                  </button>
+                </div>
+
+                {/* User Avatar Circle */}
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm flex items-center justify-center shadow-md select-none shrink-0 border border-teal-400/30">
+                  {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                </div>
+              </div>
+            )}
+
+            {/* Dark / Light Mode Toggle - Located at the Absolute Far Right Corner */}
+            <button
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border border-slate-200 dark:border-cyan-500/30 hover:border-slate-300 dark:hover:border-cyan-400/60 bg-slate-100 dark:bg-slate-900/80 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all duration-150 active:scale-90 shadow-sm cursor-pointer select-none shrink-0"
+            >
+              {isDark ? (
+                <Sun className="w-5 h-5 text-amber-400 shrink-0" />
+              ) : (
+                <Moon className="w-5 h-5 text-indigo-600 shrink-0" />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Left Slide-out Navigation Drawer / Sidebar */}
+      {user && (
+        <>
+          {/* Backdrop Overlay */}
+          <div
+            className={`fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 transition-opacity duration-200 ${
+              drawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden="true"
+          />
+
+          {/* Left Slide-out Panel */}
+          <aside
+            className={`fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] bg-white dark:bg-[#071328] border-r border-slate-200 dark:border-cyan-500/20 shadow-2xl flex flex-col justify-between transform transition-transform duration-200 ease-out ${
+              drawerOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+            aria-label="Navigation Sidebar"
+          >
+            {/* Drawer Top Header */}
+            <div className="p-5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl overflow-hidden bg-white p-0.5 shadow-sm border border-slate-200 dark:border-cyan-400/40 flex items-center justify-center">
+                  <img src="/images/medical-logo-cross.jpg" alt="AuraHealth" className="w-full h-full object-contain" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">
+                    Aura<span className="text-teal-600 dark:text-cyan-400">Health</span>
+                  </h3>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                    Personal Health Suite
+                  </p>
+                </div>
+              </div>
+
+              {/* Close Drawer Button */}
+              <button
+                onClick={() => setDrawerOpen(false)}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                title="Close Menu (Esc)"
+                aria-label="Close Menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Patient Info Card inside Drawer */}
+            <div className="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/5 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-bold text-sm flex items-center justify-center shadow-sm shrink-0">
+                {user.name ? user.name.charAt(0).toUpperCase() : 'P'}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  {user.name}
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {user.email}
+                </p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">
+                    {user.role} Verified
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* High-Priority SOS Emergency Quick Access at the VERY TOP of Drawer */}
+            <div className="px-4 pt-3">
+              <Link
+                href="/emergency"
+                prefetch={true}
+                onClick={() => setDrawerOpen(false)}
+                className="flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white shadow-lg shadow-red-600/35 border border-red-400/50 hover:brightness-110 active:scale-95 transition-all group select-none cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5 animate-pulse" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-black tracking-wide">🚨 SOS জরুরি সেবা</span>
+                      <span className="flex h-2 w-2 relative shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-red-100 font-semibold block">
+                      তাৎক্ষণিক ইমার্জেন্সি ব্রডকাস্ট
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="w-5 h-5 text-white/80 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+            </div>
+
+            {/* Navigation Menu Items */}
+            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2 no-scrollbar">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 pb-1">
+                Main Navigation
+              </div>
+
+              {navLinks.map((item) => {
+                const Icon = item.icon;
+                const currentActive = item.href ? (optimisticPath || pathname) === item.href : false;
+
+                if (item.onClick) {
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={item.onClick}
+                      className="w-full flex items-center justify-between p-3 rounded-2xl transition-all duration-150 active:scale-98 cursor-pointer select-none text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent text-left"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold leading-tight block">{item.label}</span>
+                            {item.badge && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-600 dark:text-cyan-400">
+                                {item.badge}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                            {item.desc}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  );
+                }
+
+                if (item.isSos) {
+                  return (
+                    <Link
+                      key={item.href || item.label}
+                      href={item.href || '#'}
+                      prefetch={true}
+                      onMouseEnter={() => item.href && router.prefetch(item.href)}
+                      onClick={() => item.href && handleNavClick(item.href)}
+                      className={`flex items-center justify-between p-3 rounded-2xl transition-all duration-150 active:scale-98 cursor-pointer select-none ${
+                        currentActive
+                          ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 border border-rose-500'
+                          : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 hover:border-rose-500/40'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            currentActive
+                              ? 'bg-white/20 text-white'
+                              : 'bg-rose-600/20 text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          <Icon className="w-5 h-5 animate-pulse" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold leading-tight">{item.label}</span>
+                            <span className="flex h-2 w-2 relative shrink-0">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
+                            </span>
+                          </div>
+                          <p
+                            className={`text-[10px] mt-0.5 line-clamp-1 ${
+                              currentActive ? 'text-rose-100' : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {item.desc}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight
+                        className={`w-4 h-4 shrink-0 ${
+                          currentActive ? 'text-white' : 'text-rose-400'
+                        }`}
+                      />
+                    </Link>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={item.href || item.label}
+                    href={item.href || '#'}
+                    prefetch={true}
+                    onMouseEnter={() => item.href && router.prefetch(item.href)}
+                    onClick={() => item.href && handleNavClick(item.href)}
+                    className={`flex items-center justify-between p-3 rounded-2xl transition-all duration-150 active:scale-98 cursor-pointer select-none ${
+                      currentActive
+                        ? 'bg-teal-50 dark:bg-cyan-500/15 text-slate-900 dark:text-cyan-300 font-bold border border-teal-500/40 dark:border-cyan-500/50 shadow-sm'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          currentActive
+                            ? 'bg-teal-600 text-white dark:bg-cyan-500 dark:text-slate-950 shadow-sm'
+                            : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold leading-tight block">{item.label}</span>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                          {item.desc}
+                        </p>
+                      </div>
+                    </div>
+                    {currentActive && (
+                      <ChevronRight className="w-4 h-4 text-teal-600 dark:text-cyan-400 shrink-0" />
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+
+            {/* Drawer Footer with Emergency Hotlines & Logout */}
+            <div className="p-4 border-t border-slate-200/80 dark:border-white/10 space-y-3 bg-slate-50/50 dark:bg-slate-950/40">
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wide flex items-center gap-1">
+                    <PhoneCall className="w-3 h-3" />
+                    জরুরি হটলাইন (২৪/৭)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <a href="tel:999" className="hover:text-rose-500 transition-colors">
+                    ৯৯৯ (পুলিশ/অ্যাম্বুলেন্স)
+                  </a>
+                  <span className="text-slate-400">•</span>
+                  <a href="tel:16263" className="hover:text-rose-500 transition-colors">
+                    ১৬২৬৩ (স্বাস্থ্য বাতায়ন)
+                  </a>
+                </div>
+              </div>
+
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 transition-all active:scale-95 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Log Out of AuraHealth</span>
+              </button>
+            </div>
+          </aside>
+        </>
+      )}
+
+      {/* Global Digital Medical ID & Live QR Modal */}
+      {user && (
+        <DigitalMedicalIdModal
+          user={user}
+          isOpen={showMedicalIdModal}
+          onClose={() => setShowMedicalIdModal(false)}
+        />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,33 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# Next.js build output
+/.next/
+/out/
+/build
+
+# Local environment files & secrets
+.env
+.env*.local
+.env.production
+
+# Executables & Binaries
+cloudflared.exe
+*.exe
+
+# Database files
+prisma/dev.db
+prisma/dev.db-journal
+*.sqlite
+*.db
+
+# Temporary & runtime files
+.tunnel_url
+*.log
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db
