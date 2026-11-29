@@ -68,8 +68,8 @@ export default function DoctorProfileSettingsPage() {
       setFee(String(data.profile.consultationFee));
       setSchedule(data.profile.schedule);
       setSuccess('Consultation fee and weekly availability saved.');
-    } catch (err: any) {
-      setError(err.message || 'Unable to save profile settings.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to save profile settings.');
     } finally {
       setSaving(false);
     }

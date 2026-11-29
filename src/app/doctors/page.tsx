@@ -10,52 +10,44 @@ import {
   Calendar,
   Clock,
   Building,
-  CreditCard,
   ShieldCheck,
-  Video,
   AlertCircle,
-  Stethoscope,
   X,
 } from 'lucide-react';
 import { DoctorProfileData } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
-import { parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 
 function DoctorsContent() {
   const searchParams = useSearchParams();
   const initialDepartment = searchParams.get('department') || 'ALL';
 
   const [doctors, setDoctors] = useState<DoctorProfileData[]>([]);
-  const [loading, setLoading] = useState(true);
-
   // Filters (FR-07)
   const [department, setDepartment] = useState(initialDepartment);
   const [searchQuery, setSearchQuery] = useState('');
   const [maxFee, setMaxFee] = useState<string>('2000');
   const [minRating, setMinRating] = useState<string>('0');
-  const [selectedDay, setSelectedDay] = useState<string>('');
 
   // Booking Modal State (FR-08, NFR-03)
   const [bookingDoc, setBookingDoc] = useState<DoctorProfileData | null>(null);
-  const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().split('T')[0]
-  );
+  const [selectedDate, setSelectedDate] = useState(() => currentClinicDate());
   const [selectedSlot, setSelectedSlot] = useState('');
+  const [availableBookingSlots, setAvailableBookingSlots] = useState<string[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [problemDescription, setProblemDescription] = useState('');
   const [bookingError, setBookingError] = useState('');
   const [bookingSuccess, setBookingSuccess] = useState('');
   const [bookingLoading, setBookingLoading] = useState(false);
 
-  const fetchDoctors = async (showLoading = true) => {
+  const fetchDoctors = async () => {
     try {
-      if (showLoading) setLoading(true);
       const params = new URLSearchParams();
       if (department !== 'ALL') params.append('department', department);
       if (searchQuery) params.append('query', searchQuery);
       if (maxFee) params.append('maxFee', maxFee);
       if (minRating && minRating !== '0') params.append('minRating', minRating);
-      if (selectedDay) params.append('availability', selectedDay);
 
       const res = await fetch(`/api/doctors?${params.toString()}`);
       const data = await res.json();
@@ -67,25 +59,49 @@ function DoctorsContent() {
       }
     } catch (err) {
       console.error('Fetch doctors error:', err);
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
-    let hasCached = false;
-    if (department === 'ALL' && !searchQuery && maxFee === '2000' && minRating === '0' && !selectedDay) {
+    if (department === 'ALL' && !searchQuery && maxFee === '2000' && minRating === '0') {
       const cached = sessionStorage.getItem('aura_cached_doctors');
       if (cached) {
         try {
           setDoctors(JSON.parse(cached));
-          setLoading(false);
-          hasCached = true;
         } catch (e) {}
       }
     }
-    fetchDoctors(!hasCached);
-  }, [department, maxFee, minRating, selectedDay]);
+    fetchDoctors();
+  }, [department, maxFee, minRating]);
+
+  useEffect(() => {
+    if (!bookingDoc) {
+      setAvailableBookingSlots([]);
+      return;
+    }
+    let cancelled = false;
+    setAvailabilityLoading(true);
+    fetch(`/api/appointments/availability?doctorId=${encodeURIComponent(bookingDoc.id)}&date=${encodeURIComponent(selectedDate)}`, { cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load available times.');
+        return { slots: data.availableSlots as string[], fee: data.consultationFee as number };
+      })
+      .then(({ slots, fee }) => {
+        if (cancelled) return;
+        setAvailableBookingSlots(slots);
+        setSelectedSlot((current) => slots.includes(current) ? current : slots[0] || '');
+        setBookingDoc((current) => current?.id === bookingDoc.id ? { ...current, consultationFee: fee } : current);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setAvailableBookingSlots([]);
+          setBookingError(error instanceof Error ? error.message : 'Could not load available times.');
+        }
+      })
+      .finally(() => { if (!cancelled) setAvailabilityLoading(false); });
+    return () => { cancelled = true; };
+  }, [bookingDoc?.id, selectedDate]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +110,8 @@ function DoctorsContent() {
 
   const openBookingModal = (doc: DoctorProfileData) => {
     setBookingDoc(doc);
+    setAvailableBookingSlots([]);
+    setAvailabilityLoading(true);
     const day = weekDayForDate(selectedDate);
     setSelectedSlot(day ? parseDoctorSchedule(doc.timeSlots, doc.availableDays)[day][0] || '' : '');
     setBookingError('');
@@ -131,8 +149,8 @@ function DoctorsContent() {
         setBookingDoc(null);
         setBookingSuccess('');
       }, 1500);
-    } catch (err: any) {
-      setBookingError(err.message || 'Error booking appointment');
+    } catch (err: unknown) {
+      setBookingError(err instanceof Error ? err.message : 'Error booking appointment');
     } finally {
       setBookingLoading(false);
     }
@@ -155,9 +173,7 @@ function DoctorsContent() {
   ];
 
   const selectedBookingDay = weekDayForDate(selectedDate);
-  const bookingSlots = bookingDoc && selectedBookingDay
-    ? parseDoctorSchedule(bookingDoc.timeSlots, bookingDoc.availableDays)[selectedBookingDay]
-    : [];
+  const bookingSlots = bookingDoc && selectedBookingDay ? availableBookingSlots : [];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -379,13 +395,14 @@ function DoctorsContent() {
                 </label>
                 <input
                   type="date"
-                  min={new Date().toISOString().split('T')[0]}
+                  min={currentClinicDate()}
                   value={selectedDate}
                   onChange={(e) => {
                     const nextDate = e.target.value;
                     setSelectedDate(nextDate);
-                    const day = weekDayForDate(nextDate);
-                    setSelectedSlot(day && bookingDoc ? parseDoctorSchedule(bookingDoc.timeSlots, bookingDoc.availableDays)[day][0] || '' : '');
+                    setAvailableBookingSlots([]);
+                    setSelectedSlot('');
+                    setAvailabilityLoading(true);
                   }}
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-800 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
                   required
@@ -396,7 +413,7 @@ function DoctorsContent() {
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
                   Available Time Slots
                 </label>
-                {bookingSlots.length ? <div className="grid grid-cols-2 gap-2">
+                {availabilityLoading ? <p className="text-[11px] text-slate-400">Checking booked times…</p> : bookingSlots.length ? <div className="grid grid-cols-2 gap-2">
                   {bookingSlots.map((trimmed) => {
                     const isSelected = selectedSlot === trimmed;
                     return (
@@ -447,7 +464,7 @@ function DoctorsContent() {
                 </button>
                 <button
                   type="submit"
-                  disabled={bookingLoading || !selectedSlot || bookingSlots.length === 0}
+                  disabled={bookingLoading || availabilityLoading || !selectedSlot || bookingSlots.length === 0}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors shadow-lg shadow-emerald-500/20"
                 >
                   {bookingLoading ? 'Reserving...' : 'Confirm Reservation'}

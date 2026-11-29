@@ -1,6 +1,42 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+
+type PrescriptionMedicineInput = {
+  name: string;
+  dosage: string;
+  frequency: string;
+  timing: string;
+  duration: string;
+  notes: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseMedicines(value: unknown): PrescriptionMedicineInput[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 50) return null;
+  const fields: (keyof PrescriptionMedicineInput)[] = ['name', 'dosage', 'frequency', 'timing', 'duration', 'notes'];
+  const maximumLengths: Record<keyof PrescriptionMedicineInput, number> = {
+    name: 200, dosage: 120, frequency: 120, timing: 120, duration: 120, notes: 1000,
+  };
+  const parsed: PrescriptionMedicineInput[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) return null;
+    const medicine = {} as PrescriptionMedicineInput;
+    for (const field of fields) {
+      const raw = entry[field];
+      if (raw !== undefined && typeof raw !== 'string') return null;
+      medicine[field] = typeof raw === 'string' ? raw.trim() : '';
+      if (medicine[field].length > maximumLengths[field]) return null;
+    }
+    if (!medicine.name || !medicine.dosage || !medicine.duration) return null;
+    parsed.push(medicine);
+  }
+  return parsed;
+}
 
 export async function GET(req: Request) {
   try {
@@ -12,14 +48,16 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const appointmentId = searchParams.get('appointmentId');
 
-    let whereClause: any = {};
-    if (appointmentId) {
-      whereClause.appointmentId = appointmentId;
-    } else if (user.role === 'DOCTOR' && user.doctorProfile) {
-      whereClause.doctorId = user.doctorProfile.id;
-    } else {
-      whereClause.patientId = user.id;
-    }
+    const whereClause: Prisma.PrescriptionWhereInput = appointmentId
+      ? {
+          appointmentId,
+          ...(user.role === 'DOCTOR' && user.doctorProfile
+            ? { doctorId: user.doctorProfile.id }
+            : { patientId: user.id }),
+        }
+      : user.role === 'DOCTOR' && user.doctorProfile
+        ? { doctorId: user.doctorProfile.id }
+        : { patientId: user.id };
 
     const prescriptions = await prisma.prescription.findMany({
       where: whereClause,
@@ -38,7 +76,7 @@ export async function GET(req: Request) {
     });
 
     return NextResponse.json({ prescriptions });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Fetch prescriptions error:', error);
     return NextResponse.json({ error: 'Failed to retrieve prescriptions' }, { status: 500 });
   }
@@ -54,22 +92,33 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
-    const {
-      patientId,
-      appointmentId,
-      diagnosis,
-      medicines,
-      investigations,
-      advice,
-      nextVisitDays,
-    } = body;
+    const rawBody: unknown = await req.json();
+    if (!isRecord(rawBody)) return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+    const patientId = rawBody.patientId;
+    const appointmentId = rawBody.appointmentId;
+    const diagnosis = rawBody.diagnosis;
+    const medicines = parseMedicines(rawBody.medicines);
+    const investigations = rawBody.investigations;
+    const advice = rawBody.advice;
+    const nextVisitDays = rawBody.nextVisitDays;
 
-    if (!patientId || !diagnosis?.trim() || !Array.isArray(medicines) || medicines.length === 0) {
+    if (typeof patientId !== 'string' || !patientId || typeof diagnosis !== 'string' || !diagnosis.trim() || diagnosis.length > 2000 || !medicines) {
       return NextResponse.json(
-        { error: 'Patient ID, diagnosis, and medicines list are required' },
+        { error: 'Enter a patient, diagnosis, and at least one complete medicine (name, dosage, and duration).' },
         { status: 400 }
       );
+    }
+    if (appointmentId !== undefined && appointmentId !== null && (typeof appointmentId !== 'string' || !appointmentId)) {
+      return NextResponse.json({ error: 'Invalid appointment ID.' }, { status: 400 });
+    }
+    if (investigations !== undefined && investigations !== null && (typeof investigations !== 'string' || investigations.length > 5000)) {
+      return NextResponse.json({ error: 'Investigations must be text under 5,000 characters.' }, { status: 400 });
+    }
+    if (advice !== undefined && advice !== null && (typeof advice !== 'string' || advice.length > 5000)) {
+      return NextResponse.json({ error: 'Advice must be text under 5,000 characters.' }, { status: 400 });
+    }
+    if (nextVisitDays !== undefined && nextVisitDays !== null && (!Number.isInteger(nextVisitDays) || Number(nextVisitDays) < 1 || Number(nextVisitDays) > 3650)) {
+      return NextResponse.json({ error: 'Follow-up days must be a whole number between 1 and 3,650.' }, { status: 400 });
     }
 
     const patient = await prisma.user.findUnique({ where: { id: patientId }, select: { id: true, role: true } });
@@ -84,6 +133,12 @@ export async function POST(req: Request) {
       });
       if (!appointment) return NextResponse.json({ error: 'This appointment does not belong to the selected patient and doctor.' }, { status: 400 });
       if (appointment.prescription) return NextResponse.json({ error: 'A prescription already exists for this appointment.' }, { status: 409 });
+    } else {
+      const doctorPatientAppointment = await prisma.appointment.findFirst({
+        where: { doctorId: user.doctorProfile.id, patientId },
+        select: { id: true },
+      });
+      if (!doctorPatientAppointment) return NextResponse.json({ error: 'You can only prescribe for a patient you have an appointment with.' }, { status: 400 });
     }
 
     const prescription = await prisma.$transaction(async (tx) => {
@@ -96,7 +151,7 @@ export async function POST(req: Request) {
           medicines: JSON.stringify(medicines),
           investigations: investigations || null,
           advice: advice || null,
-          nextVisitDays: nextVisitDays ? parseInt(nextVisitDays, 10) : null,
+          nextVisitDays: typeof nextVisitDays === 'number' ? nextVisitDays : null,
         },
         include: {
           doctor: { include: { user: { select: { name: true } } } },
@@ -129,8 +184,11 @@ export async function POST(req: Request) {
       prescription,
       message: 'Prescription generated and securely saved to patient medical vault.',
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Create prescription error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to create prescription' }, { status: 500 });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return NextResponse.json({ error: 'A prescription already exists for this appointment.' }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'Failed to create prescription' }, { status: 500 });
   }
 }

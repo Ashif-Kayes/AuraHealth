@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 
-export async function GET(req: Request) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export async function GET() {
   try {
     const user = await getCurrentUser();
     if (!user) {
@@ -42,7 +47,7 @@ export async function GET(req: Request) {
     }
 
     return NextResponse.json({ appointments });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Fetch appointments error:', error);
     return NextResponse.json({ error: 'Failed to retrieve appointments' }, { status: 500 });
   }
@@ -54,15 +59,26 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized. Please sign in.' }, { status: 401 });
     }
+    if (user.role !== 'PATIENT') {
+      return NextResponse.json({ error: 'Only patients can book appointments.' }, { status: 403 });
+    }
 
-    const body = await req.json();
-    const { doctorId, appointmentDate, timeSlot, problemDescription, consultationType = 'VIDEO' } = body;
+    const body: unknown = await req.json();
+    if (!isRecord(body)) return NextResponse.json({ error: 'Invalid booking request.' }, { status: 400 });
+    const doctorId = body.doctorId;
+    const appointmentDate = body.appointmentDate;
+    const timeSlot = body.timeSlot;
+    const problemDescription = body.problemDescription;
+    const consultationType = body.consultationType ?? 'VIDEO';
 
-    if (!doctorId || !appointmentDate || !timeSlot) {
+    if (typeof doctorId !== 'string' || !doctorId || typeof appointmentDate !== 'string' || typeof timeSlot !== 'string' || !timeSlot.trim()) {
       return NextResponse.json(
         { error: 'Doctor ID, appointment date, and time slot are required.' },
         { status: 400 }
       );
+    }
+    if ((consultationType !== 'VIDEO' && consultationType !== 'IN_PERSON') || (problemDescription !== undefined && problemDescription !== null && typeof problemDescription !== 'string')) {
+      return NextResponse.json({ error: 'Invalid consultation details.' }, { status: 400 });
     }
 
     // Verify doctor exists and is VERIFIED
@@ -82,8 +98,11 @@ export async function POST(req: Request) {
     if (!appointmentDay) {
       return NextResponse.json({ error: 'Enter a valid appointment date.' }, { status: 400 });
     }
+    if (appointmentDate < currentClinicDate()) {
+      return NextResponse.json({ error: 'Appointments cannot be booked for a past date.' }, { status: 400 });
+    }
     const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);
-    if (!schedule[appointmentDay].includes(String(timeSlot).trim())) {
+    if (!schedule[appointmentDay].includes(timeSlot.trim())) {
       return NextResponse.json(
         { error: `That time is not available on ${appointmentDay}. Please choose an available slot.` },
         { status: 400 }
@@ -103,7 +122,7 @@ export async function POST(req: Request) {
       where: {
         doctorId,
         appointmentDate,
-        timeSlot,
+        timeSlot: timeSlot.trim(),
         status: { in: ['CONFIRMED', 'PENDING'] },
       },
     });
@@ -136,7 +155,7 @@ export async function POST(req: Request) {
         consultationType,
         consultationFee: doctor.consultationFee,
         isPaid: true,
-        problemDescription: problemDescription || 'Online Medical Consultation',
+        problemDescription: typeof problemDescription === 'string' && problemDescription.trim().slice(0, 2000) || 'Online Medical Consultation',
         meetingRoomId,
       },
       include: {
@@ -153,15 +172,15 @@ export async function POST(req: Request) {
       appointment,
       message: 'Appointment booked successfully!',
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Book appointment error:', error);
-    if (error.code === 'P2002') {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       // Unique constraint violation on [doctorId, appointmentDate, timeSlot]
       return NextResponse.json(
         { error: 'Slot conflict: This slot was just reserved by another patient.' },
         { status: 409 }
       );
     }
-    return NextResponse.json({ error: error.message || 'Failed to book appointment' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to book appointment.' }, { status: 500 });
   }
 }

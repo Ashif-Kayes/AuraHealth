@@ -3,6 +3,10 @@ import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { availableDayNames, parseDoctorSchedule, WEEK_DAYS, WeeklySchedule } from '@/lib/doctor-schedule';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export async function GET() {
   try {
     const user = await getCurrentUser();
@@ -32,13 +36,14 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: 'Only signed-in doctors can update their profile.' }, { status: 403 });
     }
 
-    const body = await req.json();
-    const fee = Number(body.consultationFee);
-    if (!Number.isFinite(fee) || fee < 0 || fee > 1_000_000) {
+    const body: unknown = await req.json();
+    if (!isRecord(body)) return NextResponse.json({ error: 'Invalid profile settings.' }, { status: 400 });
+    const fee = body.consultationFee;
+    if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0 || fee > 1_000_000) {
       return NextResponse.json({ error: 'Enter a valid consultation fee.' }, { status: 400 });
     }
 
-    if (!body.schedule || typeof body.schedule !== 'object' || Array.isArray(body.schedule)) {
+    if (!isRecord(body.schedule)) {
       return NextResponse.json({ error: 'Provide available time slots for each day.' }, { status: 400 });
     }
 

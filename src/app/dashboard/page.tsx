@@ -4,21 +4,16 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  HeartPulse,
   Video,
   FileText,
   Calendar,
-  UserCheck,
-  Pill,
   ArrowRight,
   ShieldCheck,
   Clock,
-  Sparkles,
   PlusCircle,
   Stethoscope,
   Activity,
   Users,
-  Eye,
   AlertTriangle,
   MessageSquare,
 } from 'lucide-react';
@@ -26,7 +21,6 @@ import VitalTracker from '@/components/VitalTracker';
 import BodyMap from '@/components/BodyMap';
 import MedicalVault from '@/components/MedicalVault';
 import { AppointmentData, UserSession } from '@/lib/types';
-import { formatDate } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
 
 export default function DashboardPage() {

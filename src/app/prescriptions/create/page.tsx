@@ -3,13 +3,11 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  FileText,
   Plus,
   Trash2,
   CheckCircle2,
   AlertCircle,
   Stethoscope,
-  ArrowLeft,
 } from 'lucide-react';
 import Link from 'next/link';
 import { PrescriptionMedicine } from '@/lib/types';
@@ -47,12 +45,16 @@ interface PrescriptionContext {
 }
 
 function ageFromDateOfBirth(dateOfBirth?: string | null) {
-  if (!dateOfBirth) return null;
-  const date = new Date(dateOfBirth);
-  if (Number.isNaN(date.getTime())) return null;
+  const match = dateOfBirth?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const birthYear = Number(match[1]);
+  const birthMonth = Number(match[2]);
+  const birthDay = Number(match[3]);
+  const birthDate = new Date(Date.UTC(birthYear, birthMonth - 1, birthDay));
+  if (birthDate.toISOString().slice(0, 10) !== dateOfBirth) return null;
   const now = new Date();
-  let age = now.getFullYear() - date.getFullYear();
-  if (now.getMonth() < date.getMonth() || (now.getMonth() === date.getMonth() && now.getDate() < date.getDate())) age--;
+  let age = now.getFullYear() - birthYear;
+  if (now.getMonth() + 1 < birthMonth || (now.getMonth() + 1 === birthMonth && now.getDate() < birthDay)) age--;
   return age >= 0 ? age : null;
 }
 
@@ -119,10 +121,10 @@ function PrescriptionBuilderContent() {
       ...current,
       {
         name: '',
-        dosage: '1 tablet',
-        frequency: '1+0+1',
-        timing: 'After meals',
-        duration: '7 days',
+        dosage: '',
+        frequency: '',
+        timing: '',
+        duration: '',
         notes: '',
       },
     ]);
@@ -149,8 +151,8 @@ function PrescriptionBuilderContent() {
       return;
     }
 
-    if (medicines.some((m) => !m.name.trim())) {
-      setError('Please provide names for all prescribed medicines.');
+    if (medicines.some((medicine) => !medicine.name.trim() || !medicine.dosage.trim() || !medicine.duration.trim())) {
+      setError('For each medicine, enter a name, dosage, and duration.');
       setLoading(false);
       return;
     }
@@ -180,8 +182,8 @@ function PrescriptionBuilderContent() {
       setTimeout(() => {
         router.push('/prescriptions');
       }, 1500);
-    } catch (err: any) {
-      setError(err.message || 'Error creating prescription');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error creating prescription');
     } finally {
       setLoading(false);
     }
@@ -364,6 +366,7 @@ function PrescriptionBuilderContent() {
                       onChange={(e) => updateMedicine(idx, 'dosage', e.target.value)}
                       placeholder="e.g. 500mg"
                       className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
+                      required
                     />
                   </div>
                 </div>
@@ -399,6 +402,7 @@ function PrescriptionBuilderContent() {
                       onChange={(e) => updateMedicine(idx, 'duration', e.target.value)}
                       placeholder="7 Days"
                       className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
+                      required
                     />
                   </div>
                 </div>
