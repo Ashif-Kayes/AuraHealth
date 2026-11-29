@@ -33,9 +33,6 @@ export default function ConsultationPage() {
           const match = appData.appointments.find((a: AppointmentData) => a.id === appointmentId);
           if (match) {
             setAppointment(match);
-          } else if (appData.appointments.length > 0) {
-            // Fallback to first available appointment if test ID
-            setAppointment(appData.appointments[0]);
           }
         }
       } catch (err) {

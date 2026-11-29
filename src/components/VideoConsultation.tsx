@@ -14,9 +14,12 @@ import {
   User,
   AlertCircle,
   Wifi,
+  MonitorUp,
+  MonitorOff,
 } from 'lucide-react';
 import Link from 'next/link';
 import { AppointmentData, UserSession } from '@/lib/types';
+import Peer, { DataConnection, MediaConnection } from 'peerjs';
 
 interface Props {
   appointment: AppointmentData;
@@ -36,6 +39,10 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [callEnded, setCallEnded] = useState(false);
   const [streamError, setStreamError] = useState<string>('');
+  const [connectionStatus, setConnectionStatus] = useState('Requesting camera and microphone…');
+  const [connected, setConnected] = useState(false);
+  const [sharingScreen, setSharingScreen] = useState(false);
+  const [chatStatus, setChatStatus] = useState('Connecting chat…');
   const [activeTab, setActiveTab] = useState<'video' | 'chat'>('video');
 
   // Chat states
@@ -53,38 +60,184 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const peerRef = useRef<Peer | null>(null);
+  const callRef = useRef<MediaConnection | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const chatConnectionRef = useRef<DataConnection | null>(null);
 
   useEffect(() => {
     let localStream: MediaStream | null = null;
+    let peer: Peer | null = null;
+    let retryTimer: ReturnType<typeof setInterval> | null = null;
+    let callTimeout: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+    const isDoctor = currentUser.role === 'DOCTOR';
+    const myPeerId = `aura-${appointment.id}-${isDoctor ? 'doctor' : 'patient'}`;
+    const otherPeerId = `aura-${appointment.id}-${isDoctor ? 'patient' : 'doctor'}`;
+
+    const bindChatConnection = (connection: DataConnection) => {
+      chatConnectionRef.current = connection;
+      connection.on('open', () => { if (!disposed) setChatStatus('Chat connected'); });
+      connection.on('data', (payload) => {
+        if (disposed || !payload || typeof payload !== 'object') return;
+        const message = payload as ChatMessage;
+        if (typeof message.text !== 'string' || typeof message.senderName !== 'string') return;
+        setMessages((previous) => [...previous, message]);
+      });
+      connection.on('close', () => {
+        if (chatConnectionRef.current === connection) chatConnectionRef.current = null;
+        if (!disposed) setChatStatus('Chat disconnected; reconnecting…');
+      });
+      connection.on('error', () => {
+        if (chatConnectionRef.current === connection) chatConnectionRef.current = null;
+        if (!disposed) setChatStatus('Chat connection interrupted; reconnecting…');
+      });
+    };
+
+    const acceptCall = (call: MediaConnection) => {
+      if (callRef.current) { call.close(); return; }
+      callRef.current = call;
+      call.on('stream', (remoteStream) => {
+        if (disposed) return;
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
+        setConnected(true);
+        setConnectionStatus('Connected');
+        if (callTimeout) clearTimeout(callTimeout);
+      });
+      call.on('close', () => {
+        if (disposed) return;
+        if (callRef.current !== call) return;
+        callRef.current = null;
+        if (callTimeout) clearTimeout(callTimeout);
+        setConnected(false);
+        setConnectionStatus('Other participant disconnected');
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+      });
+      call.on('error', (error) => { if (!disposed) setConnectionStatus(`Call error: ${error.message}`); });
+    };
 
     async function startMedia() {
       try {
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          localStream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: true,
-          });
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires HTTPS or localhost.');
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        } catch (deviceError: any) {
+          // A missing camera should not prevent an audio consultation.
+          if (deviceError?.name === 'NotFoundError' || deviceError?.name === 'OverconstrainedError') {
+            try {
+              localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+              if (!disposed) {
+                setVideoEnabled(false);
+                setStreamError('No camera was found. You joined with audio only.');
+              }
+            } catch {
+              try {
+                localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                if (!disposed) {
+                  setAudioEnabled(false);
+                  setStreamError('No microphone was found. You joined with video only.');
+                }
+              } catch {
+                if (!disposed) setStreamError('No camera or microphone was found. You can still join and receive the other participant.');
+              }
+            }
+          } else {
+            throw deviceError;
+          }
+        }
+        if (!localStream) localStream = new MediaStream();
+        if (disposed) { localStream.getTracks().forEach((track) => track.stop()); return; }
           localStreamRef.current = localStream;
           if (localVideoRef.current) {
             localVideoRef.current.srcObject = localStream;
           }
-        }
       } catch (err: any) {
-        console.warn('Camera/Mic permission denied or not found:', err);
-        setStreamError(
-          'Camera or Microphone access was denied or device is unavailable. Please check your browser permissions (FR-09).'
-        );
+        if (!disposed) setStreamError(err?.name === 'NotAllowedError'
+          ? 'Camera and microphone access was blocked. Allow access in your browser settings, or continue to receive the call.'
+          : 'Camera and microphone are unavailable. You can continue to receive the call.');
       }
+      if (disposed) return;
+      try {
+        peer = new Peer(myPeerId, {
+          config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
+        });
+        peerRef.current = peer;
+        peer.on('open', () => {
+          if (disposed) return;
+          setConnectionStatus(isDoctor ? 'Waiting for patient to join…' : 'Waiting for doctor to join…');
+          if (isDoctor) retryTimer = setInterval(() => {
+            if (disposed || !peer || peer.destroyed) return;
+            if (!chatConnectionRef.current) {
+              const connection = peer.connect(otherPeerId, { reliable: true });
+              bindChatConnection(connection);
+            }
+            if (callRef.current) return;
+            const call = peer.call(otherPeerId, localStreamRef.current || new MediaStream());
+            if (!call) return;
+            acceptCall(call);
+            callTimeout = setTimeout(() => {
+              if (!disposed && callRef.current === call) {
+                callRef.current = null;
+                call.close();
+                setConnectionStatus('Waiting for the other participant…');
+              }
+            }, 20000);
+          }, 2500);
+        });
+        peer.on('connection', bindChatConnection);
+        peer.on('call', (call) => {
+          if (!isDoctor && !callRef.current) call.answer(localStreamRef.current || new MediaStream());
+          acceptCall(call);
+        });
+        peer.on('error', (error) => { if (!disposed) setConnectionStatus(`Connection unavailable: ${error.message}`); });
+      } catch (error: any) { setConnectionStatus(`Could not start video connection: ${error.message}`); }
     }
 
     startMedia();
 
     return () => {
-      if (localStream) {
-        localStream.getTracks().forEach((track) => track.stop());
-      }
+      disposed = true;
+      if (retryTimer) clearInterval(retryTimer);
+      if (callTimeout) clearTimeout(callTimeout);
+      callRef.current?.close();
+      chatConnectionRef.current?.close();
+      peer?.destroy();
+      screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+      localStream?.getTracks().forEach((track) => track.stop());
+      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     };
-  }, []);
+  }, [appointment.id, currentUser.role]);
+
+  const toggleScreenShare = async () => {
+    const call = callRef.current;
+    if (!call) return;
+    const sender = call.peerConnection.getSenders().find((item) => item.track?.kind === 'video');
+    if (sharingScreen) {
+      const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
+      if (sender && cameraTrack) await sender.replaceTrack(cameraTrack);
+      screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+      screenStreamRef.current = null;
+      if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+      setSharingScreen(false);
+      return;
+    }
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const screenTrack = screenStream.getVideoTracks()[0];
+      if (!sender) throw new Error('No outgoing video track is available to share.');
+      await sender.replaceTrack(screenTrack);
+      screenStreamRef.current = screenStream;
+      if (localVideoRef.current) localVideoRef.current.srcObject = screenStream;
+      setSharingScreen(true);
+      screenTrack.onended = () => {
+        const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
+        if (cameraTrack) void sender.replaceTrack(cameraTrack);
+        screenStreamRef.current = null;
+        if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+        setSharingScreen(false);
+      };
+    } catch (error: any) { setStreamError(error.message || 'Screen sharing could not be started.'); }
+  };
 
   const toggleVideo = () => {
     if (localStreamRef.current) {
@@ -105,6 +258,10 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   };
 
   const handleEndCall = () => {
+    callRef.current?.close();
+    chatConnectionRef.current?.close();
+    peerRef.current?.destroy();
+    screenStreamRef.current?.getTracks().forEach((track) => track.stop());
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => track.stop());
     }
@@ -123,6 +280,12 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
+    const connection = chatConnectionRef.current;
+    if (!connection?.open) {
+      setChatStatus('Chat is connecting. Please try again shortly.');
+      return;
+    }
+    connection.send(newMsg);
     setMessages((prev) => [...prev, newMsg]);
     setInputText('');
   };
@@ -183,11 +346,11 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-white">Live Consultation with {otherPartyName}</h3>
               <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                Connected HD
+                {connectionStatus}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Room ID: {appointment.meetingRoomId || 'aura-live-telehealth'} • Slot: {appointment.timeSlot}
+              Room ID: {appointment.meetingRoomId || appointment.id} • Slot: {appointment.timeSlot}
             </p>
           </div>
         </div>
@@ -215,17 +378,17 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         {/* Video Feeds Area */}
         <div className="lg:col-span-8 flex flex-col gap-4">
           <div className="relative aspect-video w-full rounded-2xl bg-slate-950 overflow-hidden border border-white/10 flex items-center justify-center">
-            {/* Remote Feed (Simulated or Peer) */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950">
+            <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+            {!connected && <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950">
               <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-emerald-500/20 to-cyan-500/20 border-2 border-emerald-400/40 flex items-center justify-center text-emerald-400 mb-3 animate-pulse">
                 <User className="w-12 h-12" />
               </div>
               <span className="text-sm font-bold text-white">{otherPartyName}</span>
               <span className="text-xs text-emerald-400 flex items-center gap-1.5 mt-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                Live Video Feed Active (WebRTC P2P)
+                {connectionStatus}
               </span>
-            </div>
+            </div>}
 
             {/* Local Video Picture-in-Picture */}
             <div className="absolute bottom-4 right-4 w-32 sm:w-44 aspect-video rounded-xl overflow-hidden border-2 border-emerald-500/50 bg-slate-900 shadow-2xl z-10">
@@ -274,6 +437,15 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             </button>
 
             <button
+              onClick={toggleScreenShare}
+              disabled={!connected}
+              className="p-3 rounded-xl bg-white/10 text-white hover:bg-white/20 disabled:opacity-40"
+              title={sharingScreen ? 'Stop screen sharing' : 'Share screen'}
+            >
+              {sharingScreen ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
+            </button>
+
+            <button
               onClick={handleEndCall}
               className="px-6 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all"
             >
@@ -288,6 +460,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           <div className="p-3 border-b border-white/10 flex items-center gap-2 text-xs font-bold text-slate-300">
             <MessageSquare className="w-4 h-4 text-emerald-400" />
             <span>Consultation Live Chat</span>
+            <span className="ml-auto text-[10px] font-medium text-slate-500">{chatStatus}</span>
           </div>
 
           {/* Messages Scroller */}
@@ -325,7 +498,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Type message to doctor..."
+              placeholder={`Message ${isDoctor ? 'patient' : 'doctor'}...`}
               className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
             />
             <button
