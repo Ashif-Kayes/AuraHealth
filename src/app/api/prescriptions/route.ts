@@ -65,56 +65,64 @@ export async function POST(req: Request) {
       nextVisitDays,
     } = body;
 
-    if (!patientId || !diagnosis || !medicines) {
+    if (!patientId || !diagnosis?.trim() || !Array.isArray(medicines) || medicines.length === 0) {
       return NextResponse.json(
         { error: 'Patient ID, diagnosis, and medicines list are required' },
         { status: 400 }
       );
     }
 
-    const prescription = await prisma.prescription.create({
-      data: {
-        patientId,
-        doctorId: user.doctorProfile.id,
-        appointmentId: appointmentId || null,
-        diagnosis,
-        medicines: typeof medicines === 'string' ? medicines : JSON.stringify(medicines),
-        investigations: investigations || null,
-        advice: advice || null,
-        nextVisitDays: nextVisitDays ? parseInt(nextVisitDays, 10) : null,
-      },
-      include: {
-        doctor: {
-          include: {
-            user: { select: { name: true } },
-          },
-        },
-      },
-    });
-
-    // Also automatically create an entry in the Patient's Medical Vault (FR-10: "save it to the patient's medical vault")
-    await prisma.medicalDocument.create({
-      data: {
-        userId: patientId,
-        title: `E-Prescription: ${diagnosis}`,
-        category: 'PRESCRIPTION',
-        fileUrl: `/api/prescriptions/${prescription.id}/pdf`,
-        fileType: 'application/pdf',
-        fileSize: 245760, // approx 240KB
-        doctorName: user.name,
-        hospital: user.doctorProfile.hospital,
-        documentDate: new Date(),
-        notes: `Issued by ${user.name} (${user.doctorProfile.degrees}). Diagnosis: ${diagnosis}`,
-      },
-    });
-
-    // Mark appointment as COMPLETED if attached
-    if (appointmentId) {
-      await prisma.appointment.update({
-        where: { id: appointmentId },
-        data: { status: 'COMPLETED' },
-      });
+    const patient = await prisma.user.findUnique({ where: { id: patientId }, select: { id: true, role: true } });
+    if (!patient || patient.role !== 'PATIENT') {
+      return NextResponse.json({ error: 'The selected patient could not be found.' }, { status: 404 });
     }
+
+    if (appointmentId) {
+      const appointment = await prisma.appointment.findFirst({
+        where: { id: appointmentId, doctorId: user.doctorProfile.id, patientId },
+        include: { prescription: { select: { id: true } } },
+      });
+      if (!appointment) return NextResponse.json({ error: 'This appointment does not belong to the selected patient and doctor.' }, { status: 400 });
+      if (appointment.prescription) return NextResponse.json({ error: 'A prescription already exists for this appointment.' }, { status: 409 });
+    }
+
+    const prescription = await prisma.$transaction(async (tx) => {
+      const created = await tx.prescription.create({
+        data: {
+          patientId,
+          doctorId: user.doctorProfile!.id,
+          appointmentId: appointmentId || null,
+          diagnosis: diagnosis.trim(),
+          medicines: JSON.stringify(medicines),
+          investigations: investigations || null,
+          advice: advice || null,
+          nextVisitDays: nextVisitDays ? parseInt(nextVisitDays, 10) : null,
+        },
+        include: {
+          doctor: { include: { user: { select: { name: true } } } },
+        },
+      });
+
+      await tx.medicalDocument.create({
+        data: {
+          userId: patientId,
+          title: `E-Prescription: ${diagnosis.trim()}`,
+          category: 'PRESCRIPTION',
+          fileUrl: `/api/prescriptions/${created.id}/pdf`,
+          fileType: 'application/pdf',
+          fileSize: 245760,
+          doctorName: user.name,
+          hospital: user.doctorProfile!.hospital,
+          documentDate: new Date(),
+          notes: `Issued by ${user.name} (${user.doctorProfile!.degrees}). Diagnosis: ${diagnosis.trim()}`,
+        },
+      });
+
+      if (appointmentId) {
+        await tx.appointment.update({ where: { id: appointmentId }, data: { status: 'COMPLETED' } });
+      }
+      return created;
+    });
 
     return NextResponse.json({
       success: true,

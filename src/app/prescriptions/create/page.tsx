@@ -15,6 +15,47 @@ import Link from 'next/link';
 import { PrescriptionMedicine } from '@/lib/types';
 import BackButton from '@/components/BackButton';
 
+interface PrescriptionContext {
+  patient: {
+    id: string;
+    name: string;
+    email: string;
+    medicalIdCard: {
+      dateOfBirth?: string | null;
+      gender?: string | null;
+      allergies?: string | null;
+      chronicConditions?: string | null;
+      currentMedications?: string | null;
+      emergencyNotes?: string | null;
+      bloodGroup?: string | null;
+    } | null;
+    vitals: { type: string; value: number; unit: string; recordedAt: string; notes?: string | null }[];
+    medications: { medicineName: string; dosage: string; timing: string }[];
+    triageRecords: { chiefComplaint: string; severity: string; createdAt: string }[];
+    prescriptionsReceived: { diagnosis: string; medicines: string; createdAt: string }[];
+  };
+  appointment: {
+    id: string;
+    patientId: string;
+    appointmentDate: string;
+    timeSlot: string;
+    problemDescription?: string | null;
+    prescription?: { diagnosis: string } | null;
+    doctor: { specialization: string; department: string; hospital: string; user: { name: string; email: string } };
+  };
+  doctor: { specialization: string; department: string; hospital: string; user: { name: string; email: string } };
+}
+
+function ageFromDateOfBirth(dateOfBirth?: string | null) {
+  if (!dateOfBirth) return null;
+  const date = new Date(dateOfBirth);
+  if (Number.isNaN(date.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - date.getFullYear();
+  if (now.getMonth() < date.getMonth() || (now.getMonth() === date.getMonth() && now.getDate() < date.getDate())) age--;
+  return age >= 0 ? age : null;
+}
+
 function PrescriptionBuilderContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -22,21 +63,20 @@ function PrescriptionBuilderContent() {
   const initialPatientId = searchParams.get('patientId') || '';
 
   const [patientId, setPatientId] = useState(initialPatientId);
-  const [patientName, setPatientName] = useState('Tanvir Hasan');
+  const [requestedAppointmentId, setRequestedAppointmentId] = useState(appointmentId);
+  const [linkedAppointmentId, setLinkedAppointmentId] = useState(appointmentId);
+  const [availableAppointments, setAvailableAppointments] = useState<{ id: string; patientId: string; appointmentDate: string; timeSlot: string; patient?: { name: string } }[]>([]);
+  const [context, setContext] = useState<PrescriptionContext | null>(null);
+  const [contextLoading, setContextLoading] = useState(Boolean(appointmentId || initialPatientId));
+  const [contextError, setContextError] = useState('');
+  const patientName = context?.patient.name || 'Choose an appointment below';
   const [diagnosis, setDiagnosis] = useState('');
   const [investigations, setInvestigations] = useState('');
   const [advice, setAdvice] = useState('');
   const [nextVisitDays, setNextVisitDays] = useState('14');
 
   const [medicines, setMedicines] = useState<PrescriptionMedicine[]>([
-    {
-      name: 'Tab. Paracetamol',
-      dosage: '500mg',
-      frequency: '1+0+1',
-      timing: 'After meals',
-      duration: '5 days',
-      notes: 'Take when fever exceeds 100°F',
-    },
+    { name: '', dosage: '', frequency: '', timing: '', duration: '', notes: '' },
   ]);
 
   const [error, setError] = useState('');
@@ -44,24 +84,39 @@ function PrescriptionBuilderContent() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    // If patientId not in URL, get first patient from appointments
-    if (!patientId) {
-      fetch('/api/appointments')
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.appointments && data.appointments.length > 0) {
-            const first = data.appointments[0];
-            setPatientId(first.patientId);
-            setPatientName(first.patient?.name || 'Tanvir Hasan');
-          }
-        })
-        .catch(() => {});
-    }
-  }, [patientId]);
+    if (appointmentId || initialPatientId) return;
+    fetch('/api/appointments')
+      .then((res) => res.json())
+      .then((data) => setAvailableAppointments(data.appointments || []))
+      .catch(() => setContextError('Could not load your appointments.'));
+  }, [appointmentId, initialPatientId]);
+
+  useEffect(() => {
+    if (!requestedAppointmentId && !initialPatientId) return;
+    let cancelled = false;
+    setContextLoading(true);
+    setContextError('');
+    fetch(`/api/prescriptions/context?${requestedAppointmentId ? `appointmentId=${encodeURIComponent(requestedAppointmentId)}` : `patientId=${encodeURIComponent(initialPatientId)}`}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Unable to load patient details.');
+        return data as PrescriptionContext;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setContext(data);
+        setPatientId(data.patient.id);
+        setLinkedAppointmentId(data.appointment.id);
+        setDiagnosis(data.appointment.prescription?.diagnosis || data.appointment.problemDescription || '');
+      })
+      .catch((err) => { if (!cancelled) setContextError(err.message); })
+      .finally(() => { if (!cancelled) setContextLoading(false); });
+    return () => { cancelled = true; };
+  }, [requestedAppointmentId, initialPatientId]);
 
   const addMedicineRow = () => {
-    setMedicines([
-      ...medicines,
+    setMedicines((current) => [
+      ...current,
       {
         name: '',
         dosage: '1 tablet',
@@ -75,13 +130,11 @@ function PrescriptionBuilderContent() {
 
   const removeMedicineRow = (index: number) => {
     if (medicines.length === 1) return;
-    setMedicines(medicines.filter((_, i) => i !== index));
+    setMedicines((current) => current.filter((_, i) => i !== index));
   };
 
   const updateMedicine = (index: number, field: keyof PrescriptionMedicine, value: string) => {
-    const updated = [...medicines];
-    updated[index][field] = value;
-    setMedicines(updated);
+    setMedicines((current) => current.map((medicine, i) => i === index ? { ...medicine, [field]: value } : medicine));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -108,7 +161,7 @@ function PrescriptionBuilderContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           patientId,
-          appointmentId: appointmentId || undefined,
+          appointmentId: linkedAppointmentId || undefined,
           diagnosis,
           medicines,
           investigations,
@@ -154,6 +207,69 @@ function PrescriptionBuilderContent() {
           </div>
         </div>
       </div>
+
+      {!appointmentId && !initialPatientId && (
+        <div className="mb-6 p-5 rounded-2xl glass-card border border-white/10">
+          <label htmlFor="appointment-picker" className="block mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">Choose a patient appointment</label>
+          <select
+            id="appointment-picker"
+            value={requestedAppointmentId}
+            onChange={(event) => setRequestedAppointmentId(event.target.value)}
+            className="w-full px-3 py-2.5 rounded-xl bg-slate-800 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
+          >
+            <option value="">Select an appointment…</option>
+            {availableAppointments.map((appointment) => (
+              <option key={appointment.id} value={appointment.id}>
+                {appointment.patient?.name || 'Patient'} — {appointment.appointmentDate} • {appointment.timeSlot}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {(contextLoading || contextError || context) && (
+        <section className="mb-6 p-5 rounded-2xl glass-card border border-white/10 space-y-4">
+          {contextLoading && <p className="text-xs text-slate-400">Loading appointment and patient record…</p>}
+          {contextError && <p className="text-xs text-amber-300">{contextError}</p>}
+          {context && <>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-bold text-white">Patient Information</h2>
+                <p className="mt-1 text-xs text-slate-300">{context.patient.name} <span className="text-slate-500">•</span> {context.patient.email}</p>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Age: {ageFromDateOfBirth(context.patient.medicalIdCard?.dateOfBirth) ?? 'Not recorded'}
+                  {' • '}Gender: {context.patient.medicalIdCard?.gender || 'Not recorded'}
+                  {context.patient.medicalIdCard?.bloodGroup ? ` • Blood group: ${context.patient.medicalIdCard.bloodGroup}` : ''}
+                </p>
+              </div>
+              <div className="text-left sm:text-right">
+                <h2 className="text-sm font-bold text-white">Appointment Context</h2>
+                <p className="mt-1 text-xs text-slate-300">{context.appointment.appointmentDate} • {context.appointment.timeSlot}</p>
+                <p className="mt-1 text-[11px] text-slate-400">Dr. {context.doctor.user.name} • {context.doctor.specialization} • {context.doctor.hospital}</p>
+              </div>
+            </div>
+            {context.appointment.problemDescription && !context.appointment.prescription?.diagnosis && (
+              <p className="rounded-xl bg-cyan-500/10 border border-cyan-500/20 px-3 py-2 text-[11px] text-cyan-200">
+                Appointment concern prefilled as a draft in the diagnosis field. Confirm or update it before issuing.
+              </p>
+            )}
+            {context.appointment.prescription?.diagnosis && (
+              <p className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-[11px] text-amber-200">
+                This appointment already has a prescription for “{context.appointment.prescription.diagnosis}”. It cannot be issued again.
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-white/10 pt-3 text-[11px]">
+              <div><span className="font-semibold text-slate-300">Allergies:</span> <span className="text-slate-400">{context.patient.medicalIdCard?.allergies || 'None recorded'}</span></div>
+              <div><span className="font-semibold text-slate-300">Chronic conditions:</span> <span className="text-slate-400">{context.patient.medicalIdCard?.chronicConditions || 'None recorded'}</span></div>
+              <div><span className="font-semibold text-slate-300">Current medicines:</span> <span className="text-slate-400">{context.patient.medications.map((item) => `${item.medicineName} (${item.dosage})`).join(', ') || context.patient.medicalIdCard?.currentMedications || 'None recorded'}</span></div>
+              <div><span className="font-semibold text-slate-300">Recent history:</span> <span className="text-slate-400">{context.patient.triageRecords.map((record) => `${record.chiefComplaint} (${record.severity})`).join('; ') || 'No recent entries'}</span></div>
+              <div className="sm:col-span-2"><span className="font-semibold text-slate-300">Recent vitals:</span> <span className="text-slate-400">{context.patient.vitals.map((vital) => `${vital.type}: ${vital.value} ${vital.unit}`).join(' • ') || 'No vitals recorded'}</span></div>
+              {context.patient.prescriptionsReceived.length > 0 && <div className="sm:col-span-2"><span className="font-semibold text-slate-300">Previous prescription diagnoses:</span> <span className="text-slate-400">{context.patient.prescriptionsReceived.map((item) => item.diagnosis).join(' • ')}</span></div>}
+              {context.patient.medicalIdCard?.emergencyNotes && <div className="sm:col-span-2"><span className="font-semibold text-slate-300">Medical notes:</span> <span className="text-slate-400">{context.patient.medicalIdCard.emergencyNotes}</span></div>}
+            </div>
+          </>}
+        </section>
+      )}
 
       {error && (
         <div className="p-3 mb-6 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-center gap-2">
@@ -360,7 +476,7 @@ function PrescriptionBuilderContent() {
           </Link>
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || contextLoading || !patientId || Boolean(context?.appointment.prescription)}
             className="px-6 py-3 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/25 transition-all flex items-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4" />
