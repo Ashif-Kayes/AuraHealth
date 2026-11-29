@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 
 export async function GET(req: Request) {
   try {
@@ -73,6 +74,18 @@ export async function POST(req: Request) {
     if (!doctor || doctor.verificationStatus !== 'VERIFIED') {
       return NextResponse.json(
         { error: 'Selected doctor is not available for booking.' },
+        { status: 400 }
+      );
+    }
+
+    const appointmentDay = weekDayForDate(appointmentDate);
+    if (!appointmentDay) {
+      return NextResponse.json({ error: 'Enter a valid appointment date.' }, { status: 400 });
+    }
+    const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);
+    if (!schedule[appointmentDay].includes(String(timeSlot).trim())) {
+      return NextResponse.json(
+        { error: `That time is not available on ${appointmentDay}. Please choose an available slot.` },
         { status: 400 }
       );
     }

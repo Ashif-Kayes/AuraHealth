@@ -170,6 +170,13 @@ export default function DashboardPage() {
           {/* Quick Doctor Actions */}
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
+              href="/doctor/profile"
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all"
+            >
+              <Clock className="w-4 h-4 text-cyan-400" />
+              <span>Profile & Availability</span>
+            </Link>
+            <Link
               href="/prescriptions/create"
               className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all"
             >

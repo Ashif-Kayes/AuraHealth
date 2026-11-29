@@ -20,6 +20,7 @@ import {
 import { DoctorProfileData } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
+import { parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 
 function DoctorsContent() {
   const searchParams = useSearchParams();
@@ -93,7 +94,8 @@ function DoctorsContent() {
 
   const openBookingModal = (doc: DoctorProfileData) => {
     setBookingDoc(doc);
-    setSelectedSlot(doc.timeSlots.split(',')[0]?.trim() || '10:00 AM');
+    const day = weekDayForDate(selectedDate);
+    setSelectedSlot(day ? parseDoctorSchedule(doc.timeSlots, doc.availableDays)[day][0] || '' : '');
     setBookingError('');
     setBookingSuccess('');
   };
@@ -151,6 +153,11 @@ function DoctorsContent() {
     'Ophthalmology',
     'Pulmonology',
   ];
+
+  const selectedBookingDay = weekDayForDate(selectedDate);
+  const bookingSlots = bookingDoc && selectedBookingDay
+    ? parseDoctorSchedule(bookingDoc.timeSlots, bookingDoc.availableDays)[selectedBookingDay]
+    : [];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -374,7 +381,12 @@ function DoctorsContent() {
                   type="date"
                   min={new Date().toISOString().split('T')[0]}
                   value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setSelectedDate(nextDate);
+                    const day = weekDayForDate(nextDate);
+                    setSelectedSlot(day && bookingDoc ? parseDoctorSchedule(bookingDoc.timeSlots, bookingDoc.availableDays)[day][0] || '' : '');
+                  }}
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-800 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
                   required
                 />
@@ -384,9 +396,8 @@ function DoctorsContent() {
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
                   Available Time Slots
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {bookingDoc.timeSlots.split(',').map((slot) => {
-                    const trimmed = slot.trim();
+                {bookingSlots.length ? <div className="grid grid-cols-2 gap-2">
+                  {bookingSlots.map((trimmed) => {
                     const isSelected = selectedSlot === trimmed;
                     return (
                       <button
@@ -403,7 +414,7 @@ function DoctorsContent() {
                       </button>
                     );
                   })}
-                </div>
+                </div> : <p className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-amber-200">No consultation slots are available for this day. Choose another date.</p>}
               </div>
 
               <div>
@@ -436,7 +447,7 @@ function DoctorsContent() {
                 </button>
                 <button
                   type="submit"
-                  disabled={bookingLoading}
+                  disabled={bookingLoading || !selectedSlot || bookingSlots.length === 0}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors shadow-lg shadow-emerald-500/20"
                 >
                   {bookingLoading ? 'Reserving...' : 'Confirm Reservation'}
