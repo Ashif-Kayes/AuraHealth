@@ -26,7 +26,6 @@
 - [📱 Mobile App Packaging (Android APK / PWA)](#-mobile-app-packaging-android-apk--pwa)
 - [📂 Project Directory Structure](#-project-directory-structure)
 - [🛡️ Security, Privacy & Compliance (NFR-17)](#️-security-privacy--compliance-nfr-17)
-- [👨‍💻 Author & Repository](#-author--repository)
 
 ---
 
@@ -283,11 +282,3 @@ AuraHealth/
 * **Medical Privacy (NFR-07):** Patient medical vault records, prescriptions, and diagnostic reports are strictly isolated and accessible only to the authenticated patient and authorized attending physicians.
 * **Concurrency Protection (NFR-03):** Telehealth appointment slot booking uses atomic transaction checks to prevent double-booking collisions.
 * **Medical Disclaimer Notice (NFR-17):** Health trend analytics, anatomical body-map guidance, and AI report explanations are for educational reference and preliminary triage only. They do not constitute official clinical diagnosis or replace emergency medical intervention.
-
----
-
-## 👨‍💻 Author & Repository
-
-* **Lead Developer:** [Ashif-Kayes](https://github.com/Ashif-Kayes)
-* **GitHub Repository:** [https://github.com/Ashif-Kayes/AuraHealth](https://github.com/Ashif-Kayes/AuraHealth)
-* **License:** MIT License — Open for academic, personal, and clinical software development.
