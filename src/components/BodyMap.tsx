@@ -1033,6 +1033,7 @@ export default function BodyMap() {
 
             <Link
               href={`/doctors?department=${currentGuidance.department}`}
+              prefetch={true}
               className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl font-black text-sm bg-gradient-to-r from-teal-400 via-cyan-400 to-blue-500 text-slate-950 hover:brightness-110 shadow-xl shadow-cyan-500/25 transition-all active:scale-95 cursor-pointer"
             >
               <Stethoscope className="w-4 h-4" />

@@ -111,7 +111,8 @@ export default function PrescriptionsPage() {
         <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
           <Link
             href="/pharmacy"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-emerald-500 hover:text-slate-950 text-white transition-all shadow-sm"
+            prefetch={true}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-emerald-500 hover:text-slate-950 text-white transition-all shadow-sm active:scale-95 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 text-emerald-400" />
             <span>E-Pharmacy & Generic Meds (ফার্মেসি)</span>
@@ -120,7 +121,8 @@ export default function PrescriptionsPage() {
           {user?.role === 'DOCTOR' && (
             <Link
               href="/prescriptions/create"
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all"
+              prefetch={true}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Write New E-Prescription</span>
@@ -137,7 +139,8 @@ export default function PrescriptionsPage() {
           </div>
           <Link
             href="/routine"
-            className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 transition-colors shrink-0"
+            prefetch={true}
+            className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 transition-all active:scale-95 cursor-pointer shrink-0"
           >
             Go to Pill-Box Routine →
           </Link>
@@ -214,7 +217,8 @@ export default function PrescriptionsPage() {
                     <>
                       <Link
                         href={`/pharmacy?rxId=${rx.id}`}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 transition-all shadow-md shadow-emerald-500/20"
+                        prefetch={true}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 transition-all shadow-md shadow-emerald-500/20 active:scale-95 cursor-pointer"
                         title="Order these prescribed medicines directly for 24h home delivery"
                       >
                         <ShoppingBag className="w-3.5 h-3.5" />
@@ -224,7 +228,7 @@ export default function PrescriptionsPage() {
                       <button
                         onClick={() => handleSyncToPillBox(rx.id)}
                         disabled={syncingId === rx.id}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500 hover:text-slate-950 transition-all shadow-sm"
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500 hover:text-slate-950 transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-50"
                         title="Add these prescribed medicines directly to your daily Pill-Box routine"
                       >
                         <Pill className="w-3.5 h-3.5" />

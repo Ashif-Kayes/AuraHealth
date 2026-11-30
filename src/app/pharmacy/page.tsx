@@ -786,7 +786,8 @@ function PharmacyContent() {
               </div>
               <Link
                 href="/prescriptions"
-                className="text-xs text-cyan-400 hover:underline flex items-center gap-1 font-semibold"
+                prefetch={true}
+                className="text-xs text-cyan-400 hover:underline flex items-center gap-1 font-semibold active:opacity-75 cursor-pointer"
               >
                 <span>সব প্রেসক্রিপশন দেখুন</span>
                 <ArrowRight className="w-3.5 h-3.5" />

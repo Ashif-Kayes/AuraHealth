@@ -325,8 +325,9 @@ export default function PrescriptionPdfModal({ prescription, onClose }: Props) {
         <div className="flex items-center justify-end gap-2.5 mt-5 flex-wrap">
           <Link
             href={`/pharmacy?rxId=${prescription.id}`}
+            prefetch={true}
             onClick={onClose}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-emerald-500 hover:text-slate-950 text-white transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-emerald-500 hover:text-slate-950 text-white transition-all shadow-sm active:scale-95 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 text-emerald-400" />
             <span>Order Medicines (ঔষধ হোম ডেলিভারি)</span>

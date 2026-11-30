@@ -19,10 +19,20 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<number>(0);
 
   useEffect(() => {
+    try {
+      const cached = sessionStorage.getItem('aura_cached_user');
+      if (cached) setUser(JSON.parse(cached));
+    } catch (e) {}
+
     fetch('/api/auth/me')
       .then((res) => res.json())
       .then((data) => {
-        if (data.user) setUser(data.user);
+        if (data.user) {
+          setUser(data.user);
+          try {
+            sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+          } catch (e) {}
+        }
       })
       .catch(() => {});
   }, []);
@@ -124,7 +134,8 @@ export default function HomePage() {
                 </p>
                 <Link
                   href={user.role === 'ADMIN' ? '/admin' : '/dashboard'}
-                  className="flex items-center justify-center gap-2 w-full py-3.5 rounded-xl font-bold text-sm sm:text-base bg-gradient-to-r from-cyan-500 to-teal-400 text-slate-950 hover:brightness-110 shadow-lg shadow-cyan-500/30 transition-all active:scale-98"
+                  prefetch={true}
+                  className="flex items-center justify-center gap-2 w-full py-3.5 rounded-xl font-bold text-sm sm:text-base bg-gradient-to-r from-cyan-500 to-teal-400 text-slate-950 hover:brightness-110 shadow-lg shadow-cyan-500/30 transition-all active:scale-95 cursor-pointer"
                 >
                   <span>Enter Your {user.role === 'ADMIN' ? 'Admin Portal' : 'Health Portal'}</span>
                   <ArrowRight className="w-5 h-5" />
@@ -134,7 +145,8 @@ export default function HomePage() {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 max-w-lg mx-auto w-full">
                 <Link
                   href="/auth/login"
-                  className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2.5 px-6 sm:px-10 py-3.5 sm:py-4 rounded-2xl font-bold text-base sm:text-lg bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 text-slate-950 hover:brightness-110 shadow-2xl shadow-cyan-500/30 active:scale-98 transition-all"
+                  prefetch={true}
+                  className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2.5 px-6 sm:px-10 py-3.5 sm:py-4 rounded-2xl font-bold text-base sm:text-lg bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 text-slate-950 hover:brightness-110 shadow-2xl shadow-cyan-500/30 active:scale-95 transition-all cursor-pointer"
                 >
                   <LogIn className="w-5 h-5 stroke-[2.5]" />
                   <span>Sign In to AuraHealth</span>
@@ -143,7 +155,8 @@ export default function HomePage() {
 
                 <Link
                   href="/auth/register"
-                  className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-semibold text-base sm:text-lg bg-slate-900/90 hover:bg-slate-800 text-white border-2 border-cyan-400/40 backdrop-blur-md active:scale-98 transition-all"
+                  prefetch={true}
+                  className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl font-semibold text-base sm:text-lg bg-slate-900/90 hover:bg-slate-800 text-white border-2 border-cyan-400/40 backdrop-blur-md active:scale-95 transition-all cursor-pointer"
                 >
                   <UserPlus className="w-5 h-5 text-cyan-400" />
                   <span>Create Account</span>

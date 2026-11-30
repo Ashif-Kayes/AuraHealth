@@ -565,7 +565,8 @@ export default function EmergencyCarePage() {
 
         <Link
           href="/hospitals"
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shrink-0 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-500/40 hover:border-rose-400 shadow-sm"
+          prefetch={true}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all shrink-0 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-500/40 hover:border-rose-400 shadow-sm active:scale-95 cursor-pointer"
         >
           <Building2 className="w-4 h-4 text-rose-400 animate-pulse" />
           <span>🏥 Live ICU & Bed Radar (লাইভ আইসিইউ ও বেড ফাইন্ডার)</span>
@@ -1311,7 +1312,7 @@ export default function EmergencyCarePage() {
                   <Link
                     href={`/medical-id/${user.id}`}
                     target="_blank"
-                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/30 transition-colors"
+                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/30 transition-all active:scale-95 cursor-pointer"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>পাবলিক পেজ</span>

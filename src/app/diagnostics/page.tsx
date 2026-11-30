@@ -802,7 +802,8 @@ export default function DiagnosticsPage() {
                 </span>
                 <Link
                   href="/dashboard"
-                  className="flex items-center gap-2 text-xs font-bold text-teal-400 hover:text-teal-300 hover:underline"
+                  prefetch={true}
+                  className="flex items-center gap-2 text-xs font-bold text-teal-400 hover:text-teal-300 hover:underline active:opacity-70 cursor-pointer"
                 >
                   <span>মেডিকেল ভল্টে ডকুমেন্ট দেখুন</span>
                   <ExternalLink className="w-3.5 h-3.5" />

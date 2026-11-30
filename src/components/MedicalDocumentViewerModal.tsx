@@ -336,8 +336,9 @@ export default function MedicalDocumentViewerModal({ document, onClose }: Props)
           <div className="flex items-center gap-2">
             <Link
               href="/diagnostics"
+              prefetch={true}
               onClick={onClose}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-teal-500/20 text-teal-300 hover:bg-teal-500 hover:text-slate-950 border border-teal-500/40 transition-all"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-teal-500/20 text-teal-300 hover:bg-teal-500 hover:text-slate-950 border border-teal-500/40 transition-all active:scale-95 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>সহজ বাংলায় AI অনুবাদকে বিশ্লেষণ দেখুন →</span>

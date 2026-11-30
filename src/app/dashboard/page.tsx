@@ -113,7 +113,8 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/admin"
-              className="flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:brightness-110 shadow-lg shadow-amber-500/20 transition-all"
+              prefetch={true}
+              className="flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:brightness-110 shadow-lg shadow-amber-500/20 transition-all active:scale-95 cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Open Admin Portal</span>
@@ -121,7 +122,8 @@ export default function DashboardPage() {
             </Link>
             <Link
               href="/prescriptions"
-              className="flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-xs bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all"
+              prefetch={true}
+              className="flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-xs bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all active:scale-95 cursor-pointer"
             >
               <FileText className="w-4 h-4 text-emerald-400" />
               <span>Review Prescriptions</span>
@@ -165,14 +167,16 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/doctor/profile"
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all"
+              prefetch={true}
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all active:scale-95 cursor-pointer"
             >
               <Clock className="w-4 h-4 text-cyan-400" />
               <span>Profile & Availability</span>
             </Link>
             <Link
               href="/prescriptions/create"
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all"
+              prefetch={true}
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Write E-Prescription</span>
@@ -180,7 +184,8 @@ export default function DashboardPage() {
 
             <Link
               href="/prescriptions"
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all"
+              prefetch={true}
+              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-all active:scale-95 cursor-pointer"
             >
               <FileText className="w-4 h-4 text-cyan-400" />
               <span>Prescription Vault</span>
@@ -245,7 +250,8 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-2 pt-2 border-t border-white/5">
                     <Link
                       href={`/consult/${apt.id}`}
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all"
+                      prefetch={true}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all active:scale-95 cursor-pointer"
                     >
                       <Video className="w-3.5 h-3.5" />
                       <span>Start Video Call</span>
@@ -253,7 +259,8 @@ export default function DashboardPage() {
 
                     <Link
                       href="/followup"
-                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-teal-500/10 hover:bg-teal-500/20 text-teal-300 border border-teal-500/30 transition-all"
+                      prefetch={true}
+                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-teal-500/10 hover:bg-teal-500/20 text-teal-300 border border-teal-500/30 transition-all active:scale-95 cursor-pointer"
                       title="৭ দিনের ফ্রি ফলো-আপ চ্যাট"
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
@@ -262,7 +269,8 @@ export default function DashboardPage() {
 
                     <Link
                       href={`/prescriptions/create?patientId=${apt.patientId}&appointmentId=${apt.id}`}
-                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition-all"
+                      prefetch={true}
+                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-white transition-all active:scale-95 cursor-pointer"
                       title="Write Rx"
                     >
                       <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
@@ -400,7 +408,7 @@ export default function DashboardPage() {
 
           <a
             href="tel:999"
-            className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-xs font-bold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all text-center"
+            className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-xs font-bold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all active:scale-95 cursor-pointer text-center"
             title="জাতীয় জরুরি সেবা ৯৯৯ (অ্যাম্বুলেন্স)"
           >
             <span>📞 ৯৯৯ অ্যাম্বুলেন্স</span>
@@ -437,7 +445,8 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Link
               href="/followup"
-              className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl font-bold text-xs bg-teal-500/20 text-teal-300 hover:bg-teal-500/30 border border-teal-500/40 transition-all"
+              prefetch={true}
+              className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl font-bold text-xs bg-teal-500/20 text-teal-300 hover:bg-teal-500/30 border border-teal-500/40 transition-all active:scale-95 cursor-pointer"
               title="৭ দিনের ফ্রি ফলো-আপ চ্যাট"
             >
               <MessageSquare className="w-4 h-4" />
@@ -446,7 +455,8 @@ export default function DashboardPage() {
 
             <Link
               href={`/consult/${upcomingAppointment.id}`}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-lg shadow-emerald-500/30 transition-all"
+              prefetch={true}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-lg shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
             >
               <Video className="w-4 h-4" />
               <span>Join HD Video Consultation</span>

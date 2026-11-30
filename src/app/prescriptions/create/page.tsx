@@ -474,14 +474,15 @@ function PrescriptionBuilderContent() {
         <div className="flex items-center justify-end gap-3 pt-2">
           <Link
             href="/prescriptions"
-            className="px-5 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/10 transition-colors"
+            prefetch={true}
+            className="px-5 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/10 transition-all active:scale-95 cursor-pointer"
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={loading || contextLoading || !patientId || Boolean(context?.appointment.prescription)}
-            className="px-6 py-3 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/25 transition-all flex items-center gap-2"
+            className="px-6 py-3 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/25 transition-all flex items-center gap-2 active:scale-95 cursor-pointer disabled:opacity-50"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{loading ? 'Issuing Prescription...' : 'Issue E-Prescription to Patient Vault'}</span>

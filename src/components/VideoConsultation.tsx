@@ -392,14 +392,16 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           {isDoctor ? (
             <Link
               href={`/prescriptions/create?appointmentId=${appointment.id}&patientId=${appointment.patientId}`}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors shadow-lg shadow-emerald-500/20"
+              prefetch={true}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all active:scale-95 cursor-pointer shadow-lg shadow-emerald-500/20"
             >
               Issue E-Prescription Now
             </Link>
           ) : (
             <Link
               href="/prescriptions"
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors"
+              prefetch={true}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-all active:scale-95 cursor-pointer"
             >
               View Prescriptions in Vault
             </Link>
@@ -407,7 +409,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
 
           <Link
             href="/dashboard"
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/10 transition-colors"
+            prefetch={true}
+            className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/10 transition-all active:scale-95 cursor-pointer"
           >
             Back to Dashboard
           </Link>
@@ -440,7 +443,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         {isDoctor && (
           <Link
             href={`/prescriptions/create?appointmentId=${appointment.id}&patientId=${appointment.patientId}`}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/30 transition-all self-start sm:self-auto"
+            prefetch={true}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/30 transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
           >
             <FileText className="w-3.5 h-3.5" />
             <span>Open Prescription Builder</span>

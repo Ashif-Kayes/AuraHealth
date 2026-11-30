@@ -361,7 +361,8 @@ export default function FollowupTriagePage() {
               </p>
               <Link
                 href="/doctors"
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-xs bg-teal-500 text-slate-950 hover:bg-teal-400 shadow-lg shadow-teal-500/20"
+                prefetch={true}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-xs bg-teal-500 text-slate-950 hover:bg-teal-400 shadow-lg shadow-teal-500/20 active:scale-95 cursor-pointer transition-all"
               >
                 <span>ডাক্তার খুঁজুন ও কনসাল্টেশন বুক করুন</span>
                 <ArrowRight className="w-4 h-4" />
@@ -749,7 +750,8 @@ export default function FollowupTriagePage() {
                   </h4>
                   <Link
                     href={`/doctors?department=${triageResult.recommendedDepartment}`}
-                    className="text-xs font-bold text-teal-400 hover:text-teal-300 hover:underline flex items-center gap-1"
+                    prefetch={true}
+                    className="text-xs font-bold text-teal-400 hover:text-teal-300 hover:underline flex items-center gap-1 active:opacity-75 cursor-pointer"
                   >
                     <span>সব ডাক্তার দেখুন</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -791,7 +793,8 @@ export default function FollowupTriagePage() {
                       <div className="pt-3 mt-3 border-t border-white/5">
                         <Link
                           href={`/doctors?department=${triageResult.recommendedDepartment}`}
-                          className="w-full py-2 rounded-xl text-xs font-bold bg-teal-500 text-slate-950 hover:bg-teal-400 flex items-center justify-center gap-1.5 transition-all shadow-md"
+                          prefetch={true}
+                          className="w-full py-2 rounded-xl text-xs font-bold bg-teal-500 text-slate-950 hover:bg-teal-400 flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95 cursor-pointer"
                         >
                           <Video className="w-3.5 h-3.5" />
                           <span>অ্যাপয়েন্টমেন্ট বুক করুন</span>

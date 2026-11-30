@@ -649,7 +649,8 @@ export default function RegisterPage() {
           Already have an account?{' '}
           <Link
             href={`/auth/login?role=${role}`}
-            className="font-bold text-teal-600 dark:text-cyan-400 hover:underline"
+            prefetch={true}
+            className="font-bold text-teal-600 dark:text-cyan-400 hover:underline active:opacity-70 cursor-pointer"
           >
             Sign In here (সাইন-ইন)
           </Link>

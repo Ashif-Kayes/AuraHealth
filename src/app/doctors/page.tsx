@@ -340,7 +340,7 @@ function DoctorsContent() {
 
                 <button
                   onClick={() => openBookingModal(doc)}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors shadow-md shadow-emerald-500/20"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-md shadow-emerald-500/20 active:scale-95 cursor-pointer"
                 >
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Book Slot</span>
@@ -465,7 +465,7 @@ function DoctorsContent() {
                 <button
                   type="submit"
                   disabled={bookingLoading || availabilityLoading || !selectedSlot || bookingSlots.length === 0}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors shadow-lg shadow-emerald-500/20"
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   {bookingLoading ? 'Reserving...' : 'Confirm Reservation'}
                 </button>

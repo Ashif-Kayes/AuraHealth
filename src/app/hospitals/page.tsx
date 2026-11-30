@@ -48,9 +48,42 @@ interface Reservation {
 }
 
 export default function HospitalBedRadarPage() {
-  const [hospitals, setHospitals] = useState<HospitalBedData[]>([]);
-  const [summary, setSummary] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [hospitals, setHospitals] = useState<HospitalBedData[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = sessionStorage.getItem('aura_cached_hospital_telemetry');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed.hospitals && parsed.hospitals.length > 0) return parsed.hospitals;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [summary, setSummary] = useState<any>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = sessionStorage.getItem('aura_cached_hospital_telemetry');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed.summary) return parsed.summary;
+        }
+      } catch (e) {}
+    }
+    return null;
+  });
+  const [loading, setLoading] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = sessionStorage.getItem('aura_cached_hospital_telemetry');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed.hospitals && parsed.hospitals.length > 0) return false;
+        }
+      } catch (e) {}
+    }
+    return true;
+  });
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
@@ -157,21 +190,15 @@ export default function HospitalBedRadarPage() {
     }
   };
 
-  // 0ms Instant Hydration from cache (only if matches current coordinates)
+  // 0ms Instant Hydration from cache
   useEffect(() => {
     try {
       const cached = sessionStorage.getItem('aura_cached_hospital_telemetry');
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (
-          parsed.hospitals &&
-          parsed.hospitals.length > 0 &&
-          parsed.coords &&
-          Math.abs(parsed.coords.lat - userCoords.lat) < 0.005 &&
-          Math.abs(parsed.coords.lng - userCoords.lng) < 0.005
-        ) {
+        if (parsed.hospitals && parsed.hospitals.length > 0) {
           setHospitals(parsed.hospitals);
-          setSummary(parsed.summary || null);
+          if (parsed.summary) setSummary(parsed.summary);
           setLoading(false);
         }
       }
@@ -300,7 +327,8 @@ export default function HospitalBedRadarPage() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
             <Link
               href="/emergency"
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm shadow-xl shadow-red-600/30 transition-all active:scale-95"
+              prefetch={true}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm shadow-xl shadow-red-600/30 transition-all active:scale-95 cursor-pointer"
             >
               <Radio className="w-4 h-4 animate-pulse" />
               <span>জরুরি SOS ব্রডকাস্ট</span>
@@ -672,7 +700,7 @@ export default function HospitalBedRadarPage() {
                   {/* Direct Emergency Hotline Call */}
                   <a
                     href={`tel:${hospital.emergencyHotline}`}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-white/10 transition-colors"
+                    className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-white/10 transition-all active:scale-95 cursor-pointer"
                   >
                     <Phone className="w-3.5 h-3.5 text-rose-400" />
                     <span>ইমার্জেন্সি কল: {hospital.emergencyHotline}</span>
@@ -687,7 +715,7 @@ export default function HospitalBedRadarPage() {
                         etaMinutes: (hospital.etaMinutes || 15).toString(),
                       }));
                     }}
-                    className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/30 transition-transform active:scale-95 shrink-0 cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold text-xs shadow-md shadow-rose-600/30 transition-all active:scale-95 shrink-0 cursor-pointer"
                   >
                     <Ambulance className="w-3.5 h-3.5" />
                     <span>জরুরি বেড বুক করুন</span>
@@ -698,7 +726,7 @@ export default function HospitalBedRadarPage() {
                     href={`https://www.google.com/maps/dir/?api=1&destination=${hospital.coordinates.lat},${hospital.coordinates.lng}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-400 flex items-center justify-center transition-colors border border-white/10 shrink-0"
+                    className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-400 flex items-center justify-center transition-all active:scale-95 cursor-pointer border border-white/10 shrink-0"
                     title="গুগল ম্যাপে জরুরি রুট দেখুন"
                   >
                     <Navigation className="w-4 h-4" />

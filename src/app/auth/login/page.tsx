@@ -226,7 +226,7 @@ function LoginFormContent() {
 
         <div className="text-center mt-7 sm:mt-8 text-sm sm:text-base text-slate-500 dark:text-slate-400">
           Do not have an account?{' '}
-          <Link href="/auth/register" className="font-bold text-teal-600 dark:text-cyan-400 hover:underline">
+          <Link href="/auth/register" prefetch={true} className="font-bold text-teal-600 dark:text-cyan-400 hover:underline active:opacity-70 cursor-pointer">
             Register as Patient or Doctor
           </Link>
         </div>
