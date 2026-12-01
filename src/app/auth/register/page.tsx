@@ -18,6 +18,7 @@ import {
   Stethoscope,
   Sparkles,
 } from 'lucide-react';
+import { saveLoginEmail } from '@/lib/saved-emails';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -197,6 +198,8 @@ export default function RegisterPage() {
         setIsVerifying(false);
         return;
       }
+
+      saveLoginEmail(email.trim(), role);
 
       if (role === 'DOCTOR') {
         setSuccess(
