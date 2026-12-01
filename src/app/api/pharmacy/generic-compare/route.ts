@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 
@@ -28,8 +30,8 @@ export async function GET(req: NextRequest) {
     const matchedMedicine = await prisma.medicineCatalog.findFirst({
       where: {
         OR: [
-          { brandName: { contains: cleanedQuery } },
-          { genericName: { contains: cleanedQuery } },
+          { brandName: { contains: cleanedQuery, mode: 'insensitive' } },
+          { genericName: { contains: cleanedQuery, mode: 'insensitive' } },
         ],
       },
     });
@@ -42,8 +44,8 @@ export async function GET(req: NextRequest) {
       const fallbackMatch = await prisma.medicineCatalog.findFirst({
         where: {
           OR: [
-            { brandName: { contains: firstToken } },
-            { genericName: { contains: firstToken } },
+            { brandName: { contains: firstToken, mode: 'insensitive' } },
+            { genericName: { contains: firstToken, mode: 'insensitive' } },
           ],
         },
       });

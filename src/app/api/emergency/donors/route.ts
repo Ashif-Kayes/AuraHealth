@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
@@ -15,21 +17,21 @@ export async function GET(req: Request) {
       conditions.push({
         OR: [
           { bloodGroup: bloodGroup },
-          { bloodGroup: { contains: 'ALL' } },
+          { bloodGroup: { contains: 'ALL', mode: 'insensitive' } },
         ],
       });
     }
 
     if (district && district !== 'ALL') {
-      conditions.push({ district: { contains: district } });
+      conditions.push({ district: { contains: district, mode: 'insensitive' } });
     }
 
     if (query) {
       conditions.push({
         OR: [
-          { name: { contains: query } },
-          { area: { contains: query } },
-          { district: { contains: query } },
+          { name: { contains: query, mode: 'insensitive' } },
+          { area: { contains: query, mode: 'insensitive' } },
+          { district: { contains: query, mode: 'insensitive' } },
         ],
       });
     }

@@ -1,40 +1,31 @@
+export const dynamic = 'force-dynamic';
+
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { randomUUID } from 'crypto';
 
-// Helper to ensure MedicalIdCard table exists in SQLite
-async function ensureTable() {
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "MedicalIdCard" (
-      "id" TEXT PRIMARY KEY,
-      "userId" TEXT UNIQUE NOT NULL,
-      "bloodGroup" TEXT DEFAULT 'O+',
-      "dateOfBirth" TEXT DEFAULT '1998-05-14',
-      "gender" TEXT DEFAULT 'Male',
-      "weight" TEXT DEFAULT '68 kg',
-      "height" TEXT DEFAULT '5 ft 8 in',
-      "allergies" TEXT DEFAULT 'Penicillin (Mild hives), Dust allergy',
-      "chronicConditions" TEXT DEFAULT 'Hypertension (Controlled)',
-      "currentMedications" TEXT DEFAULT 'Ace 500mg (as needed)',
-      "emergencyNotes" TEXT DEFAULT 'In emergency: Check blood pressure first. Allergic to Penicillin.',
-      "organDonor" INTEGER DEFAULT 1,
-      "primaryContactName" TEXT DEFAULT 'Sharif Barman',
-      "primaryContactRelation" TEXT DEFAULT 'Brother / Guardian',
-      "primaryContactPhone" TEXT DEFAULT '+880 1712-345678',
-      "secondaryContactName" TEXT DEFAULT 'Kayes Ahmed',
-      "secondaryContactRelation" TEXT DEFAULT 'Friend',
-      "secondaryContactPhone" TEXT DEFAULT '+880 1721-945460',
-      "hospitalPreference" TEXT DEFAULT 'Dhaka Medical College Hospital / Square Hospital',
-      "createdAt" DATETIME DEFAULT CURRENT_TIMESTAMP,
-      "updatedAt" DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-}
+const DEFAULT_CARD_DATA = {
+  bloodGroup: 'O+',
+  dateOfBirth: '1998-05-14',
+  gender: 'Male',
+  weight: '68 kg',
+  height: '5 ft 8 in',
+  allergies: 'Penicillin (Mild hives), Dust allergy',
+  chronicConditions: 'Hypertension (Controlled)',
+  currentMedications: 'Ace 500mg (as needed)',
+  emergencyNotes: 'In emergency: Check blood pressure first. Allergic to Penicillin.',
+  organDonor: true,
+  primaryContactName: 'Sharif Barman',
+  primaryContactRelation: 'Brother / Guardian',
+  primaryContactPhone: '+880 1712-345678',
+  secondaryContactName: 'Kayes Ahmed',
+  secondaryContactRelation: 'Friend',
+  secondaryContactPhone: '+880 1721-945460',
+  hospitalPreference: 'Dhaka Medical College Hospital / Square Hospital',
+};
 
 export async function GET(req: Request) {
   try {
-    await ensureTable();
     const { searchParams } = new URL(req.url);
     const publicUserId = searchParams.get('userId');
 
@@ -47,6 +38,7 @@ export async function GET(req: Request) {
           name: true,
           phone: true,
           role: true,
+          medicalIdCard: true,
           emergencyContacts: {
             where: { isPrimary: true },
             take: 2,
@@ -58,32 +50,12 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Patient emergency record not found' }, { status: 404 });
       }
 
-      const rows: any = await prisma.$queryRawUnsafe(
-        `SELECT * FROM "MedicalIdCard" WHERE "userId" = ? LIMIT 1`,
-        publicUserId
-      );
-
-      const card = rows && rows.length > 0 ? {
-        ...rows[0],
-        organDonor: Boolean(rows[0].organDonor),
-      } : {
-        bloodGroup: 'O+',
-        dateOfBirth: '1998-05-14',
-        gender: 'Male',
-        weight: '68 kg',
-        height: '5 ft 8 in',
-        allergies: 'Penicillin (Mild hives), Dust allergy',
-        chronicConditions: 'Hypertension (Controlled)',
-        currentMedications: 'Ace 500mg (as needed)',
-        emergencyNotes: 'In emergency: Check blood pressure first. Allergic to Penicillin.',
-        organDonor: true,
-        primaryContactName: targetUser.emergencyContacts[0]?.name || 'Sharif Barman',
-        primaryContactRelation: targetUser.emergencyContacts[0]?.relationship || 'Brother / Guardian',
-        primaryContactPhone: targetUser.emergencyContacts[0]?.phone || '+880 1712-345678',
-        secondaryContactName: 'Kayes Ahmed',
-        secondaryContactRelation: 'Friend',
-        secondaryContactPhone: '+880 1721-945460',
-        hospitalPreference: 'Dhaka Medical College Hospital / Square Hospital',
+      const card = targetUser.medicalIdCard ?? {
+        ...DEFAULT_CARD_DATA,
+        primaryContactName: targetUser.emergencyContacts[0]?.name || DEFAULT_CARD_DATA.primaryContactName,
+        primaryContactRelation:
+          targetUser.emergencyContacts[0]?.relationship || DEFAULT_CARD_DATA.primaryContactRelation,
+        primaryContactPhone: targetUser.emergencyContacts[0]?.phone || DEFAULT_CARD_DATA.primaryContactPhone,
       };
 
       return NextResponse.json({
@@ -103,114 +75,36 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unauthorized. Please sign in.' }, { status: 401 });
     }
 
-    const rows: any = await prisma.$queryRawUnsafe(
-      `SELECT * FROM "MedicalIdCard" WHERE "userId" = ? LIMIT 1`,
-      user.id
-    );
+    let card = await prisma.medicalIdCard.findUnique({
+      where: { userId: user.id },
+    });
 
-    let card = null;
-
-    if (rows && rows.length > 0) {
-      card = {
-        ...rows[0],
-        organDonor: Boolean(rows[0].organDonor),
-      };
-    } else {
-      // Seed default card for user
+    if (!card) {
       const primaryContact = await prisma.emergencyContact.findFirst({
         where: { userId: user.id, isPrimary: true },
       });
 
-      const cardId = randomUUID();
-      const bloodGroup = 'O+';
-      const dateOfBirth = '1998-05-14';
-      const gender = 'Male';
-      const weight = '68 kg';
-      const height = '5 ft 8 in';
-      const allergies = 'Penicillin (Mild hives), Dust allergy';
-      const chronicConditions = 'Hypertension (Controlled)';
-      const currentMedications = 'Ace 500mg (as needed)';
-      const emergencyNotes = 'In emergency: Check blood pressure first. Allergic to Penicillin.';
-      const organDonor = 1;
-      const primaryContactName = primaryContact?.name || 'Sharif Barman';
-      const primaryContactRelation = primaryContact?.relationship || 'Brother / Guardian';
-      const primaryContactPhone = primaryContact?.phone || '+880 1712-345678';
-      const secondaryContactName = 'Kayes Ahmed';
-      const secondaryContactRelation = 'Friend';
-      const secondaryContactPhone = '+880 1721-945460';
-      const hospitalPreference = 'Dhaka Medical College Hospital / Square Hospital';
-
-      await prisma.$executeRawUnsafe(
-        `INSERT INTO "MedicalIdCard" (
-          "id", "userId", "bloodGroup", "dateOfBirth", "gender", "weight", "height",
-          "allergies", "chronicConditions", "currentMedications", "emergencyNotes",
-          "organDonor", "primaryContactName", "primaryContactRelation", "primaryContactPhone",
-          "secondaryContactName", "secondaryContactRelation", "secondaryContactPhone",
-          "hospitalPreference"
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        cardId, user.id, bloodGroup, dateOfBirth, gender, weight, height,
-        allergies, chronicConditions, currentMedications, emergencyNotes,
-        organDonor, primaryContactName, primaryContactRelation, primaryContactPhone,
-        secondaryContactName, secondaryContactRelation, secondaryContactPhone,
-        hospitalPreference
-      );
-
-      card = {
-        id: cardId,
-        userId: user.id,
-        bloodGroup,
-        dateOfBirth,
-        gender,
-        weight,
-        height,
-        allergies,
-        chronicConditions,
-        currentMedications,
-        emergencyNotes,
-        organDonor: true,
-        primaryContactName,
-        primaryContactRelation,
-        primaryContactPhone,
-        secondaryContactName,
-        secondaryContactRelation,
-        secondaryContactPhone,
-        hospitalPreference,
-      };
+      card = await prisma.medicalIdCard.create({
+        data: {
+          userId: user.id,
+          ...DEFAULT_CARD_DATA,
+          primaryContactName: primaryContact?.name || DEFAULT_CARD_DATA.primaryContactName,
+          primaryContactRelation: primaryContact?.relationship || DEFAULT_CARD_DATA.primaryContactRelation,
+          primaryContactPhone: primaryContact?.phone || DEFAULT_CARD_DATA.primaryContactPhone,
+        },
+      });
     }
 
-    // Helper to get network IP and tunnel for mobile QR scanning
-    let localIp = '127.0.0.1';
-    try {
-      const os = require('os');
-      const ifaces = os.networkInterfaces();
-      for (const dev in ifaces) {
-        ifaces[dev]?.forEach((details: any) => {
-          if (details.family === 'IPv4' && !details.internal) {
-            localIp = details.address;
-          }
-        });
-      }
-    } catch (e) {}
-
-    let tunnelUrl = '';
-    try {
-      const fs = require('fs');
-      const path = require('path');
-      const tunnelFile = path.join(process.cwd(), '.tunnel_url');
-      if (fs.existsSync(tunnelFile)) {
-        tunnelUrl = fs.readFileSync(tunnelFile, 'utf8').trim();
-      }
-    } catch (e) {}
-
-    const networkUrls = {
-      tunnel: tunnelUrl || 'https://brilliant-citation-genetic-portions.trycloudflare.com',
-      localWifi: `http://${localIp}:3000`,
-      recommended: tunnelUrl || `http://${localIp}:3000`,
-    };
+    // Build dynamic origin URL for QR sharing in both cloud and local environments
+    const originUrl = new URL(req.url).origin;
 
     return NextResponse.json({
       card,
-      networkUrls,
+      networkUrls: {
+        tunnel: originUrl,
+        localWifi: originUrl,
+        recommended: originUrl,
+      },
       user: {
         id: user.id,
         name: user.name,
@@ -226,95 +120,40 @@ export async function GET(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    await ensureTable();
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const body = await req.json();
-    const {
-      bloodGroup = 'O+',
-      dateOfBirth = '1998-05-14',
-      gender = 'Male',
-      weight = '68 kg',
-      height = '5 ft 8 in',
-      allergies = 'Penicillin (Mild hives), Dust allergy',
-      chronicConditions = 'Hypertension (Controlled)',
-      currentMedications = 'Ace 500mg (as needed)',
-      emergencyNotes = 'In emergency: Check blood pressure first. Allergic to Penicillin.',
-      organDonor = true,
-      primaryContactName = 'Sharif Barman',
-      primaryContactRelation = 'Brother / Guardian',
-      primaryContactPhone = '+880 1712-345678',
-      secondaryContactName = 'Kayes Ahmed',
-      secondaryContactRelation = 'Friend',
-      secondaryContactPhone = '+880 1721-945460',
-      hospitalPreference = 'Dhaka Medical College Hospital / Square Hospital',
-    } = body;
+    const payload = {
+      bloodGroup: body.bloodGroup ?? DEFAULT_CARD_DATA.bloodGroup,
+      dateOfBirth: body.dateOfBirth ?? DEFAULT_CARD_DATA.dateOfBirth,
+      gender: body.gender ?? DEFAULT_CARD_DATA.gender,
+      weight: body.weight ?? DEFAULT_CARD_DATA.weight,
+      height: body.height ?? DEFAULT_CARD_DATA.height,
+      allergies: body.allergies ?? DEFAULT_CARD_DATA.allergies,
+      chronicConditions: body.chronicConditions ?? DEFAULT_CARD_DATA.chronicConditions,
+      currentMedications: body.currentMedications ?? DEFAULT_CARD_DATA.currentMedications,
+      emergencyNotes: body.emergencyNotes ?? DEFAULT_CARD_DATA.emergencyNotes,
+      organDonor: body.organDonor !== undefined ? Boolean(body.organDonor) : true,
+      primaryContactName: body.primaryContactName ?? DEFAULT_CARD_DATA.primaryContactName,
+      primaryContactRelation: body.primaryContactRelation ?? DEFAULT_CARD_DATA.primaryContactRelation,
+      primaryContactPhone: body.primaryContactPhone ?? DEFAULT_CARD_DATA.primaryContactPhone,
+      secondaryContactName: body.secondaryContactName ?? DEFAULT_CARD_DATA.secondaryContactName,
+      secondaryContactRelation: body.secondaryContactRelation ?? DEFAULT_CARD_DATA.secondaryContactRelation,
+      secondaryContactPhone: body.secondaryContactPhone ?? DEFAULT_CARD_DATA.secondaryContactPhone,
+      hospitalPreference: body.hospitalPreference ?? DEFAULT_CARD_DATA.hospitalPreference,
+    };
 
-    const existing: any = await prisma.$queryRawUnsafe(
-      `SELECT "id" FROM "MedicalIdCard" WHERE "userId" = ? LIMIT 1`,
-      user.id
-    );
-
-    const organVal = organDonor ? 1 : 0;
-
-    if (existing && existing.length > 0) {
-      await prisma.$executeRawUnsafe(
-        `UPDATE "MedicalIdCard" SET
-          "bloodGroup" = ?,
-          "dateOfBirth" = ?,
-          "gender" = ?,
-          "weight" = ?,
-          "height" = ?,
-          "allergies" = ?,
-          "chronicConditions" = ?,
-          "currentMedications" = ?,
-          "emergencyNotes" = ?,
-          "organDonor" = ?,
-          "primaryContactName" = ?,
-          "primaryContactRelation" = ?,
-          "primaryContactPhone" = ?,
-          "secondaryContactName" = ?,
-          "secondaryContactRelation" = ?,
-          "secondaryContactPhone" = ?,
-          "hospitalPreference" = ?,
-          "updatedAt" = CURRENT_TIMESTAMP
-        WHERE "userId" = ?`,
-        bloodGroup, dateOfBirth, gender, weight, height,
-        allergies, chronicConditions, currentMedications, emergencyNotes,
-        organVal, primaryContactName, primaryContactRelation, primaryContactPhone,
-        secondaryContactName, secondaryContactRelation, secondaryContactPhone,
-        hospitalPreference, user.id
-      );
-    } else {
-      const cardId = randomUUID();
-      await prisma.$executeRawUnsafe(
-        `INSERT INTO "MedicalIdCard" (
-          "id", "userId", "bloodGroup", "dateOfBirth", "gender", "weight", "height",
-          "allergies", "chronicConditions", "currentMedications", "emergencyNotes",
-          "organDonor", "primaryContactName", "primaryContactRelation", "primaryContactPhone",
-          "secondaryContactName", "secondaryContactRelation", "secondaryContactPhone",
-          "hospitalPreference"
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        cardId, user.id, bloodGroup, dateOfBirth, gender, weight, height,
-        allergies, chronicConditions, currentMedications, emergencyNotes,
-        organVal, primaryContactName, primaryContactRelation, primaryContactPhone,
-        secondaryContactName, secondaryContactRelation, secondaryContactPhone,
-        hospitalPreference
-      );
-    }
-
-    const updatedRows: any = await prisma.$queryRawUnsafe(
-      `SELECT * FROM "MedicalIdCard" WHERE "userId" = ? LIMIT 1`,
-      user.id
-    );
-
-    const card = updatedRows && updatedRows.length > 0 ? {
-      ...updatedRows[0],
-      organDonor: Boolean(updatedRows[0].organDonor),
-    } : null;
+    const card = await prisma.medicalIdCard.upsert({
+      where: { userId: user.id },
+      update: payload,
+      create: {
+        userId: user.id,
+        ...payload,
+      },
+    });
 
     return NextResponse.json({
       success: true,

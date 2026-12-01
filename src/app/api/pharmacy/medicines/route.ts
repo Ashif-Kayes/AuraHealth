@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 
@@ -20,16 +22,16 @@ export async function GET(req: NextRequest) {
     }
 
     if (generic) {
-      where.genericName = { contains: generic };
+      where.genericName = { contains: generic, mode: 'insensitive' };
     }
 
     if (query) {
       where.OR = [
-        { brandName: { contains: query } },
-        { genericName: { contains: query } },
-        { manufacturer: { contains: query } },
-        { indicationBn: { contains: query } },
-        { category: { contains: query } },
+        { brandName: { contains: query, mode: 'insensitive' } },
+        { genericName: { contains: query, mode: 'insensitive' } },
+        { manufacturer: { contains: query, mode: 'insensitive' } },
+        { indicationBn: { contains: query, mode: 'insensitive' } },
+        { category: { contains: query, mode: 'insensitive' } },
       ];
     }
 

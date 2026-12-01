@@ -119,8 +119,8 @@ export async function POST(req: NextRequest) {
     const matchedDoctors = await prisma.doctorProfile.findMany({
       where: {
         OR: [
-          { department: { contains: matchedRule.department } },
-          { specialization: { contains: matchedRule.department } },
+          { department: { contains: matchedRule.department, mode: 'insensitive' } },
+          { specialization: { contains: matchedRule.department, mode: 'insensitive' } },
         ],
       },
       include: {

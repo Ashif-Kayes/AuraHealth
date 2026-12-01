@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     };
 
     if (department && department !== 'ALL') {
-      where.department = { contains: department };
+      where.department = { contains: department, mode: 'insensitive' };
     }
 
     if (maxFee) {
@@ -30,14 +30,14 @@ export async function GET(req: Request) {
     }
 
     if (availability) {
-      where.availableDays = { contains: availability };
+      where.availableDays = { contains: availability, mode: 'insensitive' };
     }
 
     if (query) {
       where.OR = [
-        { specialization: { contains: query } },
-        { hospital: { contains: query } },
-        { user: { name: { contains: query } } },
+        { specialization: { contains: query, mode: 'insensitive' } },
+        { hospital: { contains: query, mode: 'insensitive' } },
+        { user: { name: { contains: query, mode: 'insensitive' } } },
       ];
     }
 
