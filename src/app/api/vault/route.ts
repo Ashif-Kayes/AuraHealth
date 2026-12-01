@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -15,6 +16,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const category = searchParams.get('category');
     const targetUserId = searchParams.get('userId');
+    const rawFamilyMemberId = searchParams.get('familyMemberId');
 
     // NFR-07: Patient records only accessible to owning patient or authorized Doctor/Admin
     let queryUserId = user.id;
@@ -26,6 +28,13 @@ export async function GET(req: Request) {
     }
 
     const where: any = { userId: queryUserId };
+    if (queryUserId === user.id) {
+      const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+      if (!resolved.ok) {
+        return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+      }
+      where.familyMemberId = resolved.familyMemberId;
+    }
     if (category && category !== 'ALL') {
       where.category = category.toUpperCase();
     }
@@ -50,7 +59,23 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { title, category, fileUrl, fileType, fileSize, doctorName, hospital, documentDate, notes } = body;
+    const {
+      title,
+      category,
+      fileUrl,
+      fileType,
+      fileSize,
+      doctorName,
+      hospital,
+      documentDate,
+      notes,
+      familyMemberId: rawFamilyMemberId,
+    } = body;
+
+    const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
 
     // Validation per NFR-09 & FR-06
     if (!title || !category || !fileUrl) {
@@ -79,6 +104,7 @@ export async function POST(req: Request) {
     const doc = await prisma.medicalDocument.create({
       data: {
         userId: user.id,
+        familyMemberId: resolved.familyMemberId,
         title,
         category: category.toUpperCase(),
         fileUrl,

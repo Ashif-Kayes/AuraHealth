@@ -37,9 +37,48 @@ export interface DoctorProfileData {
   };
 }
 
+export interface FamilyMemberData {
+  id: string;
+  guardianUserId: string;
+  name: string;
+  relationship: string;
+  age?: number | null;
+  gender?: string | null;
+  bloodGroup?: string | null;
+  phone?: string | null;
+  allergies?: string | null;
+  chronicConditions?: string | null;
+  emergencyNotes?: string | null;
+  avatarColor: string;
+  createdAt: string;
+  updatedAt?: string;
+  stats?: {
+    activeMedications: number;
+    takenTodayCount: number;
+    pendingTodayCount: number;
+    overdueMedications: { id: string; medicineName: string; dosage: string; timing: string; timeString: string }[];
+    vitalsCount: number;
+    latestBp?: string | null;
+    latestGlucose?: string | null;
+    documentsCount: number;
+    appointmentsCount: number;
+    prescriptionsCount: number;
+  };
+}
+
+export interface ActiveFamilyProfile {
+  id: string;
+  name: string;
+  relationship: string;
+  avatarColor: string;
+  age?: number | null;
+  bloodGroup?: string | null;
+}
+
 export interface VitalRecordData {
   id: string;
   userId: string;
+  familyMemberId?: string | null;
   type: 'BP' | 'GLUCOSE' | 'WEIGHT' | 'HEART_RATE';
   systolic?: number;
   diastolic?: number;
@@ -53,6 +92,7 @@ export interface VitalRecordData {
 export interface MedicalDocumentData {
   id: string;
   userId: string;
+  familyMemberId?: string | null;
   title: string;
   category: 'PRESCRIPTION' | 'LAB_REPORT' | 'VACCINE' | 'DISCHARGE_SUMMARY';
   fileUrl: string;
@@ -68,6 +108,8 @@ export interface MedicalDocumentData {
 export interface AppointmentData {
   id: string;
   patientId: string;
+  familyMemberId?: string | null;
+  familyMember?: Pick<FamilyMemberData, 'id' | 'name' | 'relationship' | 'age' | 'bloodGroup' | 'allergies' | 'chronicConditions'> | null;
   doctorId: string;
   appointmentDate: string;
   timeSlot: string;
@@ -100,6 +142,8 @@ export interface PrescriptionData {
   id: string;
   appointmentId?: string;
   patientId: string;
+  familyMemberId?: string | null;
+  familyMember?: Pick<FamilyMemberData, 'id' | 'name' | 'relationship' | 'age' | 'bloodGroup'> | null;
   doctorId: string;
   diagnosis: string;
   medicines: string; // JSON parsed or stringified
@@ -118,6 +162,7 @@ export interface PrescriptionData {
 export interface MedicationScheduleData {
   id: string;
   userId: string;
+  familyMemberId?: string | null;
   medicineName: string;
   dosage: string;
   color: string;

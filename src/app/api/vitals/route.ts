@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
 export async function GET(req: Request) {
   try {
@@ -11,8 +12,17 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type'); // Optional filter: BP, GLUCOSE, WEIGHT, HEART_RATE
+    const rawFamilyMemberId = searchParams.get('familyMemberId');
 
-    const whereClause: any = { userId: user.id };
+    const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
+
+    const whereClause: any = {
+      userId: user.id,
+      familyMemberId: resolved.familyMemberId,
+    };
     if (type) {
       whereClause.type = type.toUpperCase();
     }
@@ -37,7 +47,12 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { type, systolic, diastolic, value, unit, notes, recordedAt } = body;
+    const { type, systolic, diastolic, value, unit, notes, recordedAt, familyMemberId: rawFamilyMemberId } = body;
+
+    const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
 
     if (!type) {
       return NextResponse.json({ error: 'Vital type is required' }, { status: 400 });
@@ -86,6 +101,7 @@ export async function POST(req: Request) {
     const record = await prisma.vitalRecord.create({
       data: {
         userId: user.id,
+        familyMemberId: resolved.familyMemberId,
         type: upperType,
         systolic: numSystolic,
         diastolic: numDiastolic,

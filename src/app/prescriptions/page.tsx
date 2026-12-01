@@ -17,13 +17,19 @@ import {
   Truck,
 } from 'lucide-react';
 import PrescriptionPdfModal from '@/components/PrescriptionPdfModal';
-import { PrescriptionData, UserSession } from '@/lib/types';
+import { ActiveFamilyProfile, PrescriptionData, UserSession } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
+import {
+  appendFamilyQueryParam,
+  FAMILY_PROFILE_CHANGE_EVENT,
+  getActiveFamilyProfile,
+} from '@/lib/family-profile';
 
 export default function PrescriptionsPage() {
   const [prescriptions, setPrescriptions] = useState<PrescriptionData[]>([]);
   const [user, setUser] = useState<UserSession | null>(null);
+  const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
   const [selectedPrescription, setSelectedPrescription] = useState<PrescriptionData | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -35,7 +41,7 @@ export default function PrescriptionsPage() {
       const res = await fetch('/api/routine', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prescriptionId }),
+        body: JSON.stringify({ prescriptionId, familyMemberId: activeProfile?.id || null }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -53,34 +59,62 @@ export default function PrescriptionsPage() {
   };
 
   useEffect(() => {
-    // Instant stale-while-revalidate hydration
-    const cachedUser = sessionStorage.getItem('aura_cached_user');
-    const cachedRx = sessionStorage.getItem('aura_cached_prescriptions');
-    if (cachedUser) {
-      try { setUser(JSON.parse(cachedUser)); } catch (e) {}
-    }
-    if (cachedRx) {
-      try {
-        setPrescriptions(JSON.parse(cachedRx));
-        setLoading(false);
-      } catch (e) {}
-    }
+    const loadPrescriptions = () => {
+      const prof = getActiveFamilyProfile();
+      setActiveProfile(prof);
 
-    // Parallel background fetch
-    Promise.all([fetch('/api/auth/me'), fetch('/api/prescriptions')])
-      .then(async ([userRes, rxRes]) => {
-        const [userData, rxData] = await Promise.all([userRes.json(), rxRes.json()]);
-        if (userData.user) {
-          setUser(userData.user);
-          sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
-        }
-        if (rxData.prescriptions) {
-          setPrescriptions(rxData.prescriptions);
-          sessionStorage.setItem('aura_cached_prescriptions', JSON.stringify(rxData.prescriptions));
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      const cachedUser = sessionStorage.getItem('aura_cached_user');
+      let parsedUser: UserSession | null = null;
+      if (cachedUser) {
+        try {
+          parsedUser = JSON.parse(cachedUser);
+          setUser(parsedUser);
+        } catch (e) {}
+      }
+
+      const isPatient = !parsedUser || parsedUser.role === 'PATIENT';
+      const rxCacheKey = isPatient
+        ? `aura_cached_prescriptions_${prof?.id || 'SELF'}`
+        : 'aura_cached_prescriptions';
+
+      const cachedRx = sessionStorage.getItem(rxCacheKey);
+      if (cachedRx) {
+        try {
+          setPrescriptions(JSON.parse(cachedRx));
+          setLoading(false);
+        } catch (e) {}
+      }
+
+      fetch('/api/auth/me')
+        .then((res) => res.json())
+        .then(async (userData) => {
+          const currentUser: UserSession | null = userData.user || null;
+          if (currentUser) {
+            setUser(currentUser);
+            sessionStorage.setItem('aura_cached_user', JSON.stringify(currentUser));
+          }
+          const rxUrl =
+            currentUser?.role === 'PATIENT'
+              ? appendFamilyQueryParam('/api/prescriptions', prof?.id || null)
+              : '/api/prescriptions';
+          const rxRes = await fetch(rxUrl);
+          const rxData = await rxRes.json();
+          if (rxData.prescriptions) {
+            setPrescriptions(rxData.prescriptions);
+            const saveKey =
+              currentUser?.role === 'PATIENT'
+                ? `aura_cached_prescriptions_${prof?.id || 'SELF'}`
+                : 'aura_cached_prescriptions';
+            sessionStorage.setItem(saveKey, JSON.stringify(rxData.prescriptions));
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLoading(false));
+    };
+
+    loadPrescriptions();
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, loadPrescriptions);
+    return () => window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, loadPrescriptions);
   }, []);
 
   return (
@@ -92,13 +126,18 @@ export default function PrescriptionsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
               E-Prescription Vault
             </span>
             <span className="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">
               PDF Generator
             </span>
+            {user?.role === 'PATIENT' && activeProfile && (
+              <span className="px-2 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
+                {activeProfile.name} ({activeProfile.relationship})
+              </span>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
             Digital Prescriptions (ই-প্রেসক্রিপশন)
@@ -184,6 +223,11 @@ export default function PrescriptionsPage() {
                         <span className="text-[10px] text-emerald-400 font-mono block">
                           BMDC: {rx.doctor?.bmdcRegNum}
                         </span>
+                        {rx.familyMember && (
+                          <span className="text-[10px] text-cyan-300 font-bold block mt-0.5">
+                            Patient: {rx.familyMember.name} ({rx.familyMember.relationship})
+                          </span>
+                        )}
                       </div>
                     </div>
 

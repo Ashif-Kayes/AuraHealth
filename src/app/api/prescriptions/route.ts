@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
 type PrescriptionMedicineInput = {
   name: string;
@@ -47,6 +48,16 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const appointmentId = searchParams.get('appointmentId');
+    const rawFamilyMemberId = searchParams.get('familyMemberId');
+
+    let patientFamilyFilter: { familyMemberId?: string | null } = {};
+    if (user.role === 'PATIENT' && rawFamilyMemberId !== null) {
+      const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+      if (!resolved.ok) {
+        return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+      }
+      patientFamilyFilter = { familyMemberId: resolved.familyMemberId };
+    }
 
     const whereClause: Prisma.PrescriptionWhereInput = appointmentId
       ? {
@@ -57,7 +68,7 @@ export async function GET(req: Request) {
         }
       : user.role === 'DOCTOR' && user.doctorProfile
         ? { doctorId: user.doctorProfile.id }
-        : { patientId: user.id };
+        : { patientId: user.id, ...patientFamilyFilter };
 
     const prescriptions = await prisma.prescription.findMany({
       where: whereClause,
@@ -69,6 +80,9 @@ export async function GET(req: Request) {
         },
         patient: {
           select: { id: true, name: true, email: true, phone: true },
+        },
+        familyMember: {
+          select: { id: true, name: true, relationship: true, age: true, bloodGroup: true },
         },
         appointment: true,
       },
@@ -126,6 +140,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'The selected patient could not be found.' }, { status: 404 });
     }
 
+    let linkedFamilyMemberId: string | null = null;
     if (appointmentId) {
       const appointment = await prisma.appointment.findFirst({
         where: { id: appointmentId, doctorId: user.doctorProfile.id, patientId },
@@ -133,18 +148,21 @@ export async function POST(req: Request) {
       });
       if (!appointment) return NextResponse.json({ error: 'This appointment does not belong to the selected patient and doctor.' }, { status: 400 });
       if (appointment.prescription) return NextResponse.json({ error: 'A prescription already exists for this appointment.' }, { status: 409 });
+      linkedFamilyMemberId = appointment.familyMemberId;
     } else {
       const doctorPatientAppointment = await prisma.appointment.findFirst({
         where: { doctorId: user.doctorProfile.id, patientId },
-        select: { id: true },
+        select: { id: true, familyMemberId: true },
       });
       if (!doctorPatientAppointment) return NextResponse.json({ error: 'You can only prescribe for a patient you have an appointment with.' }, { status: 400 });
+      linkedFamilyMemberId = doctorPatientAppointment.familyMemberId;
     }
 
     const prescription = await prisma.$transaction(async (tx) => {
       const created = await tx.prescription.create({
         data: {
           patientId,
+          familyMemberId: linkedFamilyMemberId,
           doctorId: user.doctorProfile!.id,
           appointmentId: appointmentId || null,
           diagnosis: diagnosis.trim(),

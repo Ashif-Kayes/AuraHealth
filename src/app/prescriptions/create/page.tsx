@@ -38,6 +38,17 @@ interface PrescriptionContext {
     appointmentDate: string;
     timeSlot: string;
     problemDescription?: string | null;
+    familyMember?: {
+      id: string;
+      name: string;
+      relationship: string;
+      age?: number | null;
+      gender?: string | null;
+      bloodGroup?: string | null;
+      allergies?: string | null;
+      chronicConditions?: string | null;
+      emergencyNotes?: string | null;
+    } | null;
     prescription?: { diagnosis: string } | null;
     doctor: { specialization: string; department: string; hospital: string; user: { name: string; email: string } };
   };
@@ -67,11 +78,22 @@ function PrescriptionBuilderContent() {
   const [patientId, setPatientId] = useState(initialPatientId);
   const [requestedAppointmentId, setRequestedAppointmentId] = useState(appointmentId);
   const [linkedAppointmentId, setLinkedAppointmentId] = useState(appointmentId);
-  const [availableAppointments, setAvailableAppointments] = useState<{ id: string; patientId: string; appointmentDate: string; timeSlot: string; patient?: { name: string } }[]>([]);
+  const [availableAppointments, setAvailableAppointments] = useState<
+    {
+      id: string;
+      patientId: string;
+      appointmentDate: string;
+      timeSlot: string;
+      patient?: { name: string };
+      familyMember?: { name: string; relationship: string } | null;
+    }[]
+  >([]);
   const [context, setContext] = useState<PrescriptionContext | null>(null);
   const [contextLoading, setContextLoading] = useState(Boolean(appointmentId || initialPatientId));
   const [contextError, setContextError] = useState('');
-  const patientName = context?.patient.name || 'Choose an appointment below';
+  const patientName = context?.appointment.familyMember
+    ? `${context.appointment.familyMember.name} (${context.appointment.familyMember.relationship} • Booked by ${context.patient.name})`
+    : context?.patient.name || 'Choose an appointment below';
   const [diagnosis, setDiagnosis] = useState('');
   const [investigations, setInvestigations] = useState('');
   const [advice, setAdvice] = useState('');
@@ -222,7 +244,10 @@ function PrescriptionBuilderContent() {
             <option value="">Select an appointment…</option>
             {availableAppointments.map((appointment) => (
               <option key={appointment.id} value={appointment.id}>
-                {appointment.patient?.name || 'Patient'} — {appointment.appointmentDate} • {appointment.timeSlot}
+                {appointment.familyMember
+                  ? `${appointment.familyMember.name} (${appointment.familyMember.relationship})`
+                  : appointment.patient?.name || 'Patient'}{' '}
+                — {appointment.appointmentDate} • {appointment.timeSlot}
               </option>
             ))}
           </select>
@@ -237,11 +262,30 @@ function PrescriptionBuilderContent() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-sm font-bold text-white">Patient Information</h2>
-                <p className="mt-1 text-xs text-slate-300">{context.patient.name} <span className="text-slate-500">•</span> {context.patient.email}</p>
+                <p className="mt-1 text-xs text-slate-300">
+                  {context.appointment.familyMember
+                    ? `${context.appointment.familyMember.name} (${context.appointment.familyMember.relationship})`
+                    : context.patient.name}{' '}
+                  <span className="text-slate-500">•</span>{' '}
+                  {context.appointment.familyMember
+                    ? `Guardian: ${context.patient.name}`
+                    : context.patient.email}
+                </p>
                 <p className="mt-1 text-[11px] text-slate-400">
-                  Age: {ageFromDateOfBirth(context.patient.medicalIdCard?.dateOfBirth) ?? 'Not recorded'}
-                  {' • '}Gender: {context.patient.medicalIdCard?.gender || 'Not recorded'}
-                  {context.patient.medicalIdCard?.bloodGroup ? ` • Blood group: ${context.patient.medicalIdCard.bloodGroup}` : ''}
+                  Age:{' '}
+                  {context.appointment.familyMember?.age ??
+                    ageFromDateOfBirth(context.patient.medicalIdCard?.dateOfBirth) ??
+                    'Not recorded'}
+                  {' • '}Gender:{' '}
+                  {context.appointment.familyMember?.gender ||
+                    context.patient.medicalIdCard?.gender ||
+                    'Not recorded'}
+                  {(context.appointment.familyMember?.bloodGroup ||
+                    context.patient.medicalIdCard?.bloodGroup) &&
+                    ` • Blood group: ${
+                      context.appointment.familyMember?.bloodGroup ||
+                      context.patient.medicalIdCard?.bloodGroup
+                    }`}
                 </p>
               </div>
               <div className="text-left sm:text-right">
@@ -261,8 +305,8 @@ function PrescriptionBuilderContent() {
               </p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-white/10 pt-3 text-[11px]">
-              <div><span className="font-semibold text-slate-300">Allergies:</span> <span className="text-slate-400">{context.patient.medicalIdCard?.allergies || 'None recorded'}</span></div>
-              <div><span className="font-semibold text-slate-300">Chronic conditions:</span> <span className="text-slate-400">{context.patient.medicalIdCard?.chronicConditions || 'None recorded'}</span></div>
+              <div><span className="font-semibold text-slate-300">Allergies:</span> <span className="text-slate-400">{context.appointment.familyMember?.allergies || context.patient.medicalIdCard?.allergies || 'None recorded'}</span></div>
+              <div><span className="font-semibold text-slate-300">Chronic conditions:</span> <span className="text-slate-400">{context.appointment.familyMember?.chronicConditions || context.patient.medicalIdCard?.chronicConditions || 'None recorded'}</span></div>
               <div><span className="font-semibold text-slate-300">Current medicines:</span> <span className="text-slate-400">{context.patient.medications.map((item) => `${item.medicineName} (${item.dosage})`).join(', ') || context.patient.medicalIdCard?.currentMedications || 'None recorded'}</span></div>
               <div><span className="font-semibold text-slate-300">Recent history:</span> <span className="text-slate-400">{context.patient.triageRecords.map((record) => `${record.chiefComplaint} (${record.severity})`).join('; ') || 'No recent entries'}</span></div>
               <div className="sm:col-span-2"><span className="font-semibold text-slate-300">Recent vitals:</span> <span className="text-slate-400">{context.patient.vitals.map((vital) => `${vital.type}: ${vital.value} ${vital.unit}`).join(' • ') || 'No vitals recorded'}</span></div>

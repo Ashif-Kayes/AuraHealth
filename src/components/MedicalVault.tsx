@@ -15,11 +15,17 @@ import {
   Eye,
 } from 'lucide-react';
 import MedicalDocumentViewerModal from '@/components/MedicalDocumentViewerModal';
-import { MedicalDocumentData } from '@/lib/types';
+import { ActiveFamilyProfile, MedicalDocumentData } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
+import {
+  appendFamilyQueryParam,
+  FAMILY_PROFILE_CHANGE_EVENT,
+  getActiveFamilyProfile,
+} from '@/lib/family-profile';
 
 export default function MedicalVault() {
   const [documents, setDocuments] = useState<MedicalDocumentData[]>([]);
+  const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [loading, setLoading] = useState<boolean>(true);
   const [modalOpen, setModalOpen] = useState<boolean>(false);
@@ -39,10 +45,10 @@ export default function MedicalVault() {
   );
   const [notes, setNotes] = useState('');
 
-  const fetchDocuments = async () => {
+  const fetchDocuments = async (profileId?: string | null) => {
     try {
       setLoading(true);
-      const res = await fetch('/api/vault');
+      const res = await fetch(appendFamilyQueryParam('/api/vault', profileId));
       const data = await res.json();
       if (data.documents) {
         setDocuments(data.documents);
@@ -55,7 +61,14 @@ export default function MedicalVault() {
   };
 
   useEffect(() => {
-    fetchDocuments();
+    const syncAndFetch = () => {
+      const prof = getActiveFamilyProfile();
+      setActiveProfile(prof);
+      fetchDocuments(prof?.id || null);
+    };
+    syncAndFetch();
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncAndFetch);
+    return () => window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncAndFetch);
   }, []);
 
   const handleUpload = async (e: React.FormEvent) => {
@@ -77,6 +90,7 @@ export default function MedicalVault() {
           hospital,
           documentDate,
           notes,
+          familyMemberId: activeProfile?.id || null,
         }),
       });
 
@@ -92,7 +106,7 @@ export default function MedicalVault() {
         setFormSuccess('');
       }, 900);
 
-      fetchDocuments();
+      fetchDocuments(activeProfile?.id || null);
     } catch (err: any) {
       setFormError(err.message || 'Upload error');
     }
@@ -113,6 +127,11 @@ export default function MedicalVault() {
             <h2 className="text-xl font-bold text-white light:text-slate-900">
               Medical Vault & Chronological Timeline
             </h2>
+            {activeProfile && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                {activeProfile.name} ({activeProfile.relationship})
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 mt-1">
             প্রেসক্রিপশন ও ল্যাব টেস্ট রিপোর্ট নিরাপদে ক্লাউডে সংরক্ষিত এবং সময়ানুক্রমিক টাইমলাইনে সাজানো।

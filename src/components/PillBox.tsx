@@ -18,11 +18,18 @@ import {
   ArrowRight,
   HeartPulse,
   FileText,
+  Users,
 } from 'lucide-react';
-import { MedicationScheduleData } from '@/lib/types';
+import { ActiveFamilyProfile, MedicationScheduleData } from '@/lib/types';
+import {
+  appendFamilyQueryParam,
+  FAMILY_PROFILE_CHANGE_EVENT,
+  getActiveFamilyProfile,
+} from '@/lib/family-profile';
 
 export default function PillBox() {
   const [medications, setMedications] = useState<MedicationScheduleData[]>([]);
+  const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [notificationStatus, setNotificationStatus] = useState<string>('default');
@@ -38,16 +45,18 @@ export default function PillBox() {
   const [withFood, setWithFood] = useState(true);
   const [daysRemaining, setDaysRemaining] = useState('7');
 
-  const fetchMedications = async (showLoading = true) => {
+  const fetchMedications = async (showLoading = true, profileId?: string | null) => {
+    const resolvedId = profileId !== undefined ? profileId : activeProfile?.id || null;
+    const cacheKey = `aura_cached_routine_${resolvedId || 'SELF'}`;
     try {
-      if (showLoading && !sessionStorage.getItem('aura_cached_routine')) {
+      if (showLoading && !sessionStorage.getItem(cacheKey)) {
         setLoading(true);
       }
-      const res = await fetch('/api/routine');
+      const res = await fetch(appendFamilyQueryParam('/api/routine', resolvedId));
       const data = await res.json();
       if (data.medications) {
         setMedications(data.medications);
-        sessionStorage.setItem('aura_cached_routine', JSON.stringify(data.medications));
+        sessionStorage.setItem(cacheKey, JSON.stringify(data.medications));
       }
     } catch (err) {
       console.error('Fetch medications error:', err);
@@ -57,28 +66,37 @@ export default function PillBox() {
   };
 
   useEffect(() => {
-    // 0ms instantaneous render from cache
-    const cached = sessionStorage.getItem('aura_cached_routine');
-    if (cached) {
-      try {
-        setMedications(JSON.parse(cached));
-        setLoading(false);
-      } catch (e) {}
-    }
+    const syncProfileData = () => {
+      const prof = getActiveFamilyProfile();
+      setActiveProfile(prof);
+      const cacheKey = `aura_cached_routine_${prof?.id || 'SELF'}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        try {
+          setMedications(JSON.parse(cached));
+          setLoading(false);
+        } catch (e) {}
+      } else {
+        setMedications([]);
+      }
 
-    fetchMedications(false);
+      fetchMedications(false, prof?.id || null);
+
+      fetch(appendFamilyQueryParam('/api/prescriptions', prof?.id || null))
+        .then((res) => res.json())
+        .then((data) => {
+          setHasPrescriptions(Boolean(data.prescriptions && data.prescriptions.length > 0));
+        })
+        .catch(() => {});
+    };
+
+    syncProfileData();
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setNotificationStatus(Notification.permission);
     }
-    // Check if patient has any prescriptions
-    fetch('/api/prescriptions')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.prescriptions && data.prescriptions.length > 0) {
-          setHasPrescriptions(true);
-        }
-      })
-      .catch(() => {});
+
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncProfileData);
+    return () => window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncProfileData);
   }, []);
 
   const requestNotificationPermission = async () => {
@@ -177,6 +195,7 @@ export default function PillBox() {
           timeString,
           withFood,
           daysRemaining,
+          familyMemberId: activeProfile?.id || null,
         }),
       });
 
@@ -184,7 +203,7 @@ export default function PillBox() {
         setModalOpen(false);
         setMedicineName('');
         setDosage('');
-        fetchMedications();
+        fetchMedications(false, activeProfile?.id || null);
       }
     } catch (err) {
       console.error('Add medication error:', err);
@@ -210,13 +229,18 @@ export default function PillBox() {
     <div className="glass-card rounded-3xl p-6 sm:p-8 border border-white/10 dark:border-white/10 light:border-slate-200">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
               <Pill className="w-5 h-5" />
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white light:text-slate-900">
               Medication Pill-Box Routine (দৈনন্দিন ঔষধের সময়সূচী)
             </h2>
+            {activeProfile && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                {activeProfile.name} ({activeProfile.relationship})
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 mt-1">
             কালার-কোডেড কার্ড UI ও সময়মতো ঔষধ খাওয়ার অ্যালার্ট সিস্টেম (Module C).
@@ -224,6 +248,14 @@ export default function PillBox() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <Link
+            href="/family"
+            prefetch={true}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-teal-500/10 text-teal-300 border border-teal-500/25 hover:bg-teal-500/20 transition-all active:scale-95 cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Switch Profile</span>
+          </Link>
           {notificationStatus !== 'granted' && (
             <button
               onClick={requestNotificationPermission}

@@ -1,16 +1,28 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const { searchParams } = new URL(req.url);
+    const rawFamilyMemberId = searchParams.get('familyMemberId');
+
+    const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
+
     const medications = await prisma.medicationSchedule.findMany({
-      where: { userId: user.id },
+      where: {
+        userId: user.id,
+        familyMemberId: resolved.familyMemberId,
+      },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -37,6 +49,14 @@ export async function POST(req: Request) {
       });
       if (!rx) {
         return NextResponse.json({ error: 'Prescription not found' }, { status: 404 });
+      }
+
+      const resolvedRxMember = await resolveOwnedFamilyMemberId(
+        user.id,
+        rx.familyMemberId ?? body.familyMemberId
+      );
+      if (!resolvedRxMember.ok) {
+        return NextResponse.json({ error: resolvedRxMember.error }, { status: resolvedRxMember.status });
       }
 
       let medsList: any[] = [];
@@ -71,6 +91,7 @@ export async function POST(req: Request) {
           const rec = await prisma.medicationSchedule.create({
             data: {
               userId: user.id,
+              familyMemberId: resolvedRxMember.familyMemberId,
               medicineName: medName,
               dosage: medDosage,
               color: slot.color,
@@ -87,7 +108,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, count: created.length, medications: created });
     }
 
-    const { medicineName, dosage, color = 'emerald', timing = 'MORNING', timeString, withFood = true, daysRemaining = 7 } = body;
+    const {
+      medicineName,
+      dosage,
+      color = 'emerald',
+      timing = 'MORNING',
+      timeString,
+      withFood = true,
+      daysRemaining = 7,
+      familyMemberId: rawFamilyMemberId,
+    } = body;
+
+    const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
 
     if (!medicineName || !dosage) {
       return NextResponse.json(
@@ -99,6 +134,7 @@ export async function POST(req: Request) {
     const record = await prisma.medicationSchedule.create({
       data: {
         userId: user.id,
+        familyMemberId: resolved.familyMemberId,
         medicineName,
         dosage,
         color,

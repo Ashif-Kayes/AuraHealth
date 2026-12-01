@@ -3,17 +3,21 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const { searchParams } = new URL(req.url);
+    const rawFamilyMemberId = searchParams.get('familyMemberId');
 
     let appointments = [];
 
@@ -24,20 +28,51 @@ export async function GET() {
           patient: {
             select: { id: true, name: true, email: true, phone: true, avatar: true },
           },
+          familyMember: {
+            select: {
+              id: true,
+              name: true,
+              relationship: true,
+              age: true,
+              bloodGroup: true,
+              allergies: true,
+              chronicConditions: true,
+            },
+          },
           prescription: true,
         },
         orderBy: { appointmentDate: 'desc' },
       });
     } else {
+      const whereClause: Prisma.AppointmentWhereInput = { patientId: user.id };
+      if (rawFamilyMemberId !== null) {
+        const resolved = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+        if (!resolved.ok) {
+          return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+        }
+        whereClause.familyMemberId = resolved.familyMemberId;
+      }
+
       // Patient appointments
       appointments = await prisma.appointment.findMany({
-        where: { patientId: user.id },
+        where: whereClause,
         include: {
           doctor: {
             include: {
               user: {
                 select: { name: true, email: true, avatar: true },
               },
+            },
+          },
+          familyMember: {
+            select: {
+              id: true,
+              name: true,
+              relationship: true,
+              age: true,
+              bloodGroup: true,
+              allergies: true,
+              chronicConditions: true,
             },
           },
           prescription: true,
@@ -70,6 +105,12 @@ export async function POST(req: Request) {
     const timeSlot = body.timeSlot;
     const problemDescription = body.problemDescription;
     const consultationType = body.consultationType ?? 'VIDEO';
+    const rawFamilyMemberId = typeof body.familyMemberId === 'string' ? body.familyMemberId : null;
+
+    const resolvedFamily = await resolveOwnedFamilyMemberId(user.id, rawFamilyMemberId);
+    if (!resolvedFamily.ok) {
+      return NextResponse.json({ error: resolvedFamily.error }, { status: resolvedFamily.status });
+    }
 
     if (typeof doctorId !== 'string' || !doctorId || typeof appointmentDate !== 'string' || typeof timeSlot !== 'string' || !timeSlot.trim()) {
       return NextResponse.json(
@@ -148,6 +189,7 @@ export async function POST(req: Request) {
     const appointment = await prisma.appointment.create({
       data: {
         patientId: user.id,
+        familyMemberId: resolvedFamily.familyMemberId,
         doctorId,
         appointmentDate,
         timeSlot,
@@ -162,6 +204,15 @@ export async function POST(req: Request) {
         doctor: {
           include: {
             user: { select: { name: true } },
+          },
+        },
+        familyMember: {
+          select: {
+            id: true,
+            name: true,
+            relationship: true,
+            age: true,
+            bloodGroup: true,
           },
         },
       },

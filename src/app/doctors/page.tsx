@@ -14,16 +14,19 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
-import { DoctorProfileData } from '@/lib/types';
+import { DoctorProfileData, FamilyMemberData } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
 import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { FAMILY_PROFILE_CHANGE_EVENT, getActiveFamilyProfile } from '@/lib/family-profile';
 
 function DoctorsContent() {
   const searchParams = useSearchParams();
   const initialDepartment = searchParams.get('department') || 'ALL';
 
   const [doctors, setDoctors] = useState<DoctorProfileData[]>([]);
+  const [familyMembers, setFamilyMembers] = useState<FamilyMemberData[]>([]);
+  const [selectedFamilyMemberId, setSelectedFamilyMemberId] = useState<string>('');
   // Filters (FR-07)
   const [department, setDepartment] = useState(initialDepartment);
   const [searchQuery, setSearchQuery] = useState('');
@@ -75,6 +78,34 @@ function DoctorsContent() {
   }, [department, maxFee, minRating]);
 
   useEffect(() => {
+    const syncActive = () => {
+      const active = getActiveFamilyProfile();
+      setSelectedFamilyMemberId(active?.id || '');
+    };
+    syncActive();
+
+    const cachedFam = sessionStorage.getItem('aura_cached_family');
+    if (cachedFam) {
+      try {
+        setFamilyMembers(JSON.parse(cachedFam));
+      } catch {}
+    }
+
+    fetch('/api/family')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.members) {
+          setFamilyMembers(data.members);
+          sessionStorage.setItem('aura_cached_family', JSON.stringify(data.members));
+        }
+      })
+      .catch(() => {});
+
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncActive);
+    return () => window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncActive);
+  }, []);
+
+  useEffect(() => {
     if (!bookingDoc) {
       setAvailableBookingSlots([]);
       return;
@@ -110,6 +141,7 @@ function DoctorsContent() {
 
   const openBookingModal = (doc: DoctorProfileData) => {
     setBookingDoc(doc);
+    setSelectedFamilyMemberId(getActiveFamilyProfile()?.id || '');
     setAvailableBookingSlots([]);
     setAvailabilityLoading(true);
     const day = weekDayForDate(selectedDate);
@@ -135,6 +167,7 @@ function DoctorsContent() {
           timeSlot: selectedSlot,
           problemDescription,
           consultationType: 'VIDEO',
+          familyMemberId: selectedFamilyMemberId || null,
         }),
       });
 
@@ -389,6 +422,26 @@ function DoctorsContent() {
             )}
 
             <form onSubmit={handleBookAppointment} className="space-y-4">
+              {familyMembers.length > 0 && (
+                <div>
+                  <label className="text-xs font-semibold text-cyan-300 block mb-1">
+                    Booking For (রোগী নির্বাচন করুন)
+                  </label>
+                  <select
+                    value={selectedFamilyMemberId}
+                    onChange={(e) => setSelectedFamilyMemberId(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-800 border border-cyan-500/30 text-white text-xs focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="">নিজে (My Own Account)</option>
+                    {familyMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.relationship}{m.age ? `, ${m.age} yrs` : ''})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
                   Select Date

@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HeartPulse, UserCheck, Pill, FileText, ShieldCheck, PlusCircle } from 'lucide-react';
+import { HeartPulse, UserCheck, Pill, FileText, ShieldCheck, PlusCircle, Users } from 'lucide-react';
 import { UserSession } from '@/lib/types';
 
 export default function BottomNav() {
@@ -31,6 +31,7 @@ export default function BottomNav() {
 
   let items = [
     { href: '/dashboard', label: 'Vitals', icon: HeartPulse },
+    { href: '/family', label: 'Family', icon: Users },
     { href: '/doctors', label: 'Doctors', icon: UserCheck },
     { href: '/routine', label: 'Routine', icon: Pill },
     { href: '/prescriptions', label: 'Rx Vault', icon: FileText },

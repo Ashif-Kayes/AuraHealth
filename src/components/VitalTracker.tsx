@@ -23,11 +23,17 @@ import {
   AreaChart,
   Area,
 } from 'recharts';
-import { VitalRecordData } from '@/lib/types';
+import { ActiveFamilyProfile, VitalRecordData } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
+import {
+  appendFamilyQueryParam,
+  FAMILY_PROFILE_CHANGE_EVENT,
+  getActiveFamilyProfile,
+} from '@/lib/family-profile';
 
 export default function VitalTracker() {
   const [vitals, setVitals] = useState<VitalRecordData[]>([]);
+  const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
   const [activeTab, setActiveTab] = useState<'BP' | 'GLUCOSE' | 'WEIGHT' | 'HEART_RATE'>('BP');
   const [loading, setLoading] = useState<boolean>(true);
   const [modalOpen, setModalOpen] = useState<boolean>(false);
@@ -44,10 +50,10 @@ export default function VitalTracker() {
   );
   const [notes, setNotes] = useState<string>('');
 
-  const fetchVitals = async () => {
+  const fetchVitals = async (profileId?: string | null) => {
     try {
       setLoading(true);
-      const res = await fetch('/api/vitals');
+      const res = await fetch(appendFamilyQueryParam('/api/vitals', profileId));
       const data = await res.json();
       if (data.vitals) {
         setVitals(data.vitals);
@@ -60,7 +66,14 @@ export default function VitalTracker() {
   };
 
   useEffect(() => {
-    fetchVitals();
+    const syncAndFetch = () => {
+      const prof = getActiveFamilyProfile();
+      setActiveProfile(prof);
+      fetchVitals(prof?.id || null);
+    };
+    syncAndFetch();
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncAndFetch);
+    return () => window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, syncAndFetch);
   }, []);
 
   const handleSaveVital = async (e: React.FormEvent) => {
@@ -73,6 +86,7 @@ export default function VitalTracker() {
         type: vitalType,
         recordedAt: new Date(recordedDate).toISOString(),
         notes,
+        familyMemberId: activeProfile?.id || null,
       };
 
       if (vitalType === 'BP') {
@@ -115,7 +129,7 @@ export default function VitalTracker() {
       }, 900);
 
       // Re-fetch to update trend chart in real-time
-      fetchVitals();
+      fetchVitals(activeProfile?.id || null);
     } catch (err: any) {
       setFormError(err.message || 'Error occurred while saving vital.');
     }
@@ -149,6 +163,11 @@ export default function VitalTracker() {
             <h2 className="text-xl font-bold text-white light:text-slate-900">
               Dynamic Vital Analytics
             </h2>
+            {activeProfile && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                {activeProfile.name} ({activeProfile.relationship})
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 mt-1">
             Recharts ভিত্তিক ইন্টারেক্টিভ গ্রাফ ও স্বাস্থ্য ট্রেন্ড লাইন (Apple Health Style).

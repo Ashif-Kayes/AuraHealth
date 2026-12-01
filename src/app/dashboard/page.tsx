@@ -20,34 +20,72 @@ import {
 import VitalTracker from '@/components/VitalTracker';
 import BodyMap from '@/components/BodyMap';
 import MedicalVault from '@/components/MedicalVault';
-import { AppointmentData, UserSession } from '@/lib/types';
+import { ActiveFamilyProfile, AppointmentData, UserSession } from '@/lib/types';
 import BackButton from '@/components/BackButton';
+import {
+  appendFamilyQueryParam,
+  FAMILY_PROFILE_CHANGE_EVENT,
+  getActiveFamilyProfile,
+} from '@/lib/family-profile';
 
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
   const [appointments, setAppointments] = useState<AppointmentData[]>([]);
   const [upcomingAppointment, setUpcomingAppointment] = useState<AppointmentData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showDiagnosticTools, setShowDiagnosticTools] = useState(false);
 
+  const loadAppointments = async (role: string, profileId?: string | null) => {
+    try {
+      const url =
+        role === 'PATIENT' ? appendFamilyQueryParam('/api/appointments', profileId) : '/api/appointments';
+      const appRes = await fetch(url);
+      const appData = await appRes.json();
+      if (appData.appointments) {
+        setAppointments(appData.appointments);
+        if (role === 'PATIENT') {
+          const cacheKey = `aura_cached_appointments_${profileId || 'SELF'}`;
+          sessionStorage.setItem(cacheKey, JSON.stringify(appData.appointments));
+        } else {
+          sessionStorage.setItem('aura_cached_appointments', JSON.stringify(appData.appointments));
+        }
+        const active = appData.appointments.find((a: AppointmentData) => a.status === 'CONFIRMED');
+        setUpcomingAppointment(active || null);
+      }
+    } catch (err) {
+      console.error('Failed to load appointments:', err);
+    }
+  };
+
   useEffect(() => {
+    const prof = getActiveFamilyProfile();
+    setActiveProfile(prof);
+
     // 0ms instant hydrate from cache
     const cachedUser = sessionStorage.getItem('aura_cached_user');
-    const cachedApps = sessionStorage.getItem('aura_cached_appointments');
+    let parsedRole = 'PATIENT';
     if (cachedUser) {
       try {
         const u = JSON.parse(cachedUser);
+        parsedRole = u.role || 'PATIENT';
         setUser(u);
         setLoading(false);
       } catch (e) {}
     }
+
+    const appCacheKey =
+      parsedRole === 'PATIENT'
+        ? `aura_cached_appointments_${prof?.id || 'SELF'}`
+        : 'aura_cached_appointments';
+    const cachedApps = sessionStorage.getItem(appCacheKey);
     if (cachedApps) {
       try {
         const apps = JSON.parse(cachedApps);
         setAppointments(apps);
         const active = apps.find((a: AppointmentData) => a.status === 'CONFIRMED');
-        if (active) setUpcomingAppointment(active);
+        setUpcomingAppointment(active || null);
       } catch (e) {}
     }
 
@@ -62,15 +100,8 @@ export default function DashboardPage() {
         setUser(userData.user);
         sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
 
-        // Fetch appointments for this user
-        const appRes = await fetch('/api/appointments');
-        const appData = await appRes.json();
-        if (appData.appointments && appData.appointments.length > 0) {
-          setAppointments(appData.appointments);
-          sessionStorage.setItem('aura_cached_appointments', JSON.stringify(appData.appointments));
-          const active = appData.appointments.find((a: AppointmentData) => a.status === 'CONFIRMED');
-          if (active) setUpcomingAppointment(active);
-        }
+        const currentProf = getActiveFamilyProfile();
+        await loadAppointments(userData.user.role, currentProf?.id || null);
       } catch (err) {
         console.error('Failed to initialize dashboard:', err);
       } finally {
@@ -79,6 +110,22 @@ export default function DashboardPage() {
     }
 
     init();
+
+    const handleProfileChange = () => {
+      const nextProf = getActiveFamilyProfile();
+      setActiveProfile(nextProf);
+      const cachedU = sessionStorage.getItem('aura_cached_user');
+      if (cachedU) {
+        try {
+          const u = JSON.parse(cachedU);
+          if (u.role === 'PATIENT') {
+            loadAppointments('PATIENT', nextProf?.id || null);
+          }
+        } catch {}
+      }
+    };
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
+    return () => window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
   }, [router]);
 
   if (loading) {
@@ -221,11 +268,15 @@ export default function DashboardPage() {
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2.5">
                         <div className="w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center font-bold text-sm">
-                          {apt.patient?.name ? apt.patient.name.charAt(0) : 'P'}
+                          {(apt.familyMember?.name || apt.patient?.name) ? (apt.familyMember?.name || apt.patient?.name || 'P').charAt(0) : 'P'}
                         </div>
                         <div>
-                          <h4 className="text-sm font-bold text-white">{apt.patient?.name || 'Patient'}</h4>
-                          <span className="text-[11px] text-slate-400">{apt.patient?.email}</span>
+                          <h4 className="text-sm font-bold text-white">
+                            {apt.familyMember ? `${apt.familyMember.name} (${apt.familyMember.relationship})` : (apt.patient?.name || 'Patient')}
+                          </h4>
+                          <span className="text-[11px] text-slate-400">
+                            {apt.familyMember ? `Booked by ${apt.patient?.name || 'Guardian'}` : apt.patient?.email}
+                          </span>
                         </div>
                       </div>
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
@@ -336,31 +387,47 @@ export default function DashboardPage() {
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Welcome back, {user?.name || 'Patient'}
+            {activeProfile
+              ? `${activeProfile.name} (${activeProfile.relationship})`
+              : `Welcome back, ${user?.name || 'Patient'}`}
           </h1>
           <p className="text-xs text-slate-400 mt-1 max-w-xl">
-            Your daily vitals, physiological body map, and encrypted medical vault are all up to date.
+            {activeProfile
+              ? `আপনি এখন "${activeProfile.name}"-এর হেলথ ড্যাশবোর্ড, ভাইটাল ও মেডিকেল ভল্ট দেখছেন। উপরের প্রোফাইল মেনু বা Family Care Hub থেকে প্রোফাইল পরিবর্তন করতে পারবেন।`
+              : 'Your daily vitals, physiological body map, and encrypted medical vault are all up to date.'}
           </p>
         </div>
 
-        {/* Live Patient Health Intelligence Status Badge */}
-        <div className="flex items-center gap-3 bg-white/5 p-3.5 sm:p-4 rounded-2xl border border-white/10 shrink-0">
-          <div className="flex flex-col text-left sm:text-right">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Health Suite Active
-            </span>
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        {/* Live Patient Health Intelligence Status + Family Care Hub Shortcut */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+          <Link
+            href="/family"
+            prefetch={true}
+            className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs font-bold bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/35 transition-all active:scale-95 cursor-pointer"
+          >
+            <Users className="w-4 h-4" />
+            <span>{activeProfile ? 'প্রোফাইল সুইচ / পরিবার হাব' : 'Family Care Hub (পরিবার)'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+
+          <div className="flex items-center gap-3 bg-white/5 p-3.5 sm:p-4 rounded-2xl border border-white/10 shrink-0">
+            <div className="flex flex-col text-left sm:text-right">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Health Suite Active
               </span>
-              <span className="text-xs font-bold text-emerald-400">
-                All Vitals Synchronized
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className="flex h-2 w-2 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span className="text-xs font-bold text-emerald-400">
+                  All Vitals Synchronized
+                </span>
+              </div>
+              <span className="text-[10px] text-slate-400 mt-0.5">
+                Encrypted Vault &bull; 24/7 Rapid Emergency Connected
               </span>
             </div>
-            <span className="text-[10px] text-slate-400 mt-0.5">
-              Encrypted Vault &bull; 24/7 Rapid Emergency Connected
-            </span>
           </div>
         </div>
       </div>
@@ -424,13 +491,18 @@ export default function DashboardPage() {
               <Video className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
                   Confirmed Teleconsultation
                 </span>
                 <span className="px-2 py-0.5 text-[9px] font-bold rounded bg-emerald-500 text-slate-950">
                   Ready to Join
                 </span>
+                {upcomingAppointment.familyMember && (
+                  <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                    For: {upcomingAppointment.familyMember.name} ({upcomingAppointment.familyMember.relationship})
+                  </span>
+                )}
               </div>
               <h3 className="text-base font-bold text-white">
                 With {upcomingAppointment.doctor?.user?.name || 'Dr. M. A. Rashid'} (

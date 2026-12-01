@@ -19,6 +19,19 @@ export async function GET(req: Request) {
         where: { id: appointmentId, doctorId: user.doctorProfile.id },
         include: {
           doctor: { include: { user: { select: { id: true, name: true, email: true } } } },
+          familyMember: {
+            select: {
+              id: true,
+              name: true,
+              relationship: true,
+              age: true,
+              gender: true,
+              bloodGroup: true,
+              allergies: true,
+              chronicConditions: true,
+              emergencyNotes: true,
+            },
+          },
           prescription: { select: { diagnosis: true } },
         },
       });
@@ -37,6 +50,19 @@ export async function GET(req: Request) {
         orderBy: { appointmentDate: 'desc' },
         include: {
           doctor: { include: { user: { select: { id: true, name: true, email: true } } } },
+          familyMember: {
+            select: {
+              id: true,
+              name: true,
+              relationship: true,
+              age: true,
+              gender: true,
+              bloodGroup: true,
+              allergies: true,
+              chronicConditions: true,
+              emergencyNotes: true,
+            },
+          },
           prescription: { select: { diagnosis: true } },
         },
       });

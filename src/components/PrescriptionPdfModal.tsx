@@ -39,7 +39,9 @@ export default function PrescriptionPdfModal({ prescription, onClose }: Props) {
     prescription.doctor?.user?.name || prescription.doctor?.specialization || 'Consultant Physician';
   const bmdcReg = prescription.doctor?.bmdcRegNum || 'BMDC-A-VERIFIED';
   const hospital = prescription.doctor?.hospital || 'AuraHealth Digital Telemedicine Clinic';
-  const patientName = prescription.patient?.name || 'Patient';
+  const patientName = prescription.familyMember
+    ? `${prescription.familyMember.name} (${prescription.familyMember.relationship})`
+    : prescription.patient?.name || 'Patient';
 
   const generatePdf = () => {
     try {

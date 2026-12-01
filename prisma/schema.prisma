@@ -33,6 +33,31 @@ model User {
   patientFollowups      FollowupChatThread[] @relation("PatientFollowupThreads")
   triageRecords         SymptomTriageRecord[] @relation("UserTriageRecords")
   pharmacyOrders        PharmacyOrder[]      @relation("UserPharmacyOrders")
+  familyMembers         FamilyMember[]       @relation("UserFamilyMembers")
+}
+
+model FamilyMember {
+  id                String               @id @default(uuid())
+  guardianUserId    String
+  guardian          User                 @relation("UserFamilyMembers", fields: [guardianUserId], references: [id], onDelete: Cascade)
+  name              String
+  relationship      String               // Mother, Father, Spouse, Child, Sibling, Grandparent, Other
+  age               Int?
+  gender            String?              // Male, Female, Other
+  bloodGroup        String?              // A+, A-, B+, B-, AB+, AB-, O+, O-
+  phone             String?
+  allergies         String?
+  chronicConditions String?
+  emergencyNotes    String?
+  avatarColor       String               @default("teal") // teal, cyan, emerald, amber, rose, indigo
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  vitals            VitalRecord[]
+  vaultDocuments    MedicalDocument[]
+  medications       MedicationSchedule[]
+  appointments      Appointment[]
+  prescriptions     Prescription[]
 }
 
 model DoctorProfile {
@@ -63,40 +88,46 @@ model DoctorProfile {
 }
 
 model VitalRecord {
-  id         String   @id @default(uuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type       String   // BP, GLUCOSE, WEIGHT, HEART_RATE
-  systolic   Float?   // for BP
-  diastolic  Float?   // for BP
-  value      Float    // numerical value
-  unit       String   // mmHg, mg/dL, kg, bpm
-  status     String?  // Normal, Elevated, High, Optimal
-  notes      String?
-  recordedAt DateTime @default(now())
-  createdAt  DateTime @default(now())
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyMemberId String?
+  familyMember   FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: Cascade)
+  type           String        // BP, GLUCOSE, WEIGHT, HEART_RATE
+  systolic       Float?        // for BP
+  diastolic      Float?        // for BP
+  value          Float         // numerical value
+  unit           String        // mmHg, mg/dL, kg, bpm
+  status         String?       // Normal, Elevated, High, Optimal
+  notes          String?
+  recordedAt     DateTime      @default(now())
+  createdAt      DateTime      @default(now())
 }
 
 model MedicalDocument {
-  id           String   @id @default(uuid())
-  userId       String
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title        String
-  category     String   // PRESCRIPTION, LAB_REPORT, VACCINE, DISCHARGE_SUMMARY
-  fileUrl      String
-  fileType     String   // application/pdf, image/png, image/jpeg
-  fileSize     Int      // bytes
-  doctorName   String?
-  hospital     String?
-  documentDate DateTime @default(now())
-  notes        String?
-  createdAt    DateTime @default(now())
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyMemberId String?
+  familyMember   FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: Cascade)
+  title          String
+  category       String        // PRESCRIPTION, LAB_REPORT, VACCINE, DISCHARGE_SUMMARY
+  fileUrl        String
+  fileType       String        // application/pdf, image/png, image/jpeg
+  fileSize       Int           // bytes
+  doctorName     String?
+  hospital       String?
+  documentDate   DateTime      @default(now())
+  notes          String?
+  createdAt      DateTime      @default(now())
 }
 
 model Appointment {
   id                 String        @id @default(uuid())
   patientId          String
   patient            User          @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  familyMemberId     String?
+  familyMember       FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: SetNull)
   doctorId           String
   doctor             DoctorProfile @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
   appointmentDate    String        // YYYY-MM-DD
@@ -122,6 +153,8 @@ model Prescription {
   appointment    Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   patientId      String
   patient        User          @relation("PatientPrescriptions", fields: [patientId], references: [id], onDelete: Cascade)
+  familyMemberId String?
+  familyMember   FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: SetNull)
   doctorId       String
   doctor         DoctorProfile @relation("DoctorPrescriptions", fields: [doctorId], references: [id], onDelete: Cascade)
   diagnosis      String
@@ -135,20 +168,22 @@ model Prescription {
 }
 
 model MedicationSchedule {
-  id            String    @id @default(uuid())
-  userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  medicineName  String
-  dosage        String    // e.g. 500mg, 1 tablet
-  color         String    @default("emerald") // emerald, cyan, amber, rose, indigo
-  timing        String    // MORNING, NOON, EVENING, NIGHT
-  timeString    String    // e.g. "08:00 AM"
-  withFood      Boolean   @default(true)
-  daysRemaining Int       @default(7)
-  isActive      Boolean   @default(true)
-  lastTaken     DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyMemberId String?
+  familyMember   FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: Cascade)
+  medicineName   String
+  dosage         String        // e.g. 500mg, 1 tablet
+  color          String        @default("emerald") // emerald, cyan, amber, rose, indigo
+  timing         String        // MORNING, NOON, EVENING, NIGHT
+  timeString     String        // e.g. "08:00 AM"
+  withFood       Boolean       @default(true)
+  daysRemaining  Int           @default(7)
+  isActive       Boolean       @default(true)
+  lastTaken      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 }
 
 model AuditLog {

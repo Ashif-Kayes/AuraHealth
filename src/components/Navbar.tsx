@@ -26,14 +26,26 @@ import {
   ShoppingBag,
   Building2,
   QrCode,
+  Users,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
-import { UserSession } from '@/lib/types';
+import { ActiveFamilyProfile, FamilyMemberData, UserSession } from '@/lib/types';
 import DigitalMedicalIdModal from '@/components/DigitalMedicalIdModal';
+import {
+  FAMILY_PROFILE_CHANGE_EVENT,
+  getActiveFamilyProfile,
+  getAvatarColorStyle,
+  setActiveFamilyProfile,
+} from '@/lib/family-profile';
 
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [familyMembers, setFamilyMembers] = useState<FamilyMemberData[]>([]);
+  const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(true);
   const [mounted, setMounted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -46,6 +58,7 @@ export default function Navbar() {
     setOptimisticPath(pathname);
     setIsNavigating(false);
     setDrawerOpen(false);
+    setProfileMenuOpen(false);
   }, [pathname]);
 
   // Lock body scroll when drawer is open
@@ -60,17 +73,34 @@ export default function Navbar() {
     };
   }, [drawerOpen]);
 
-  // Escape key to close drawer
+  // Escape key to close drawer or profile dropdown
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setProfileMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const refreshFamilyMembers = () => {
+    fetch('/api/family')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.members) {
+          setFamilyMembers(data.members);
+          sessionStorage.setItem('aura_cached_family', JSON.stringify(data.members));
+        }
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     setMounted(true);
+    setActiveProfile(getActiveFamilyProfile());
+
     // Dark mode state check (FR-19)
     const savedTheme = localStorage.getItem('aura_theme');
     if (savedTheme === 'light') {
@@ -83,11 +113,17 @@ export default function Navbar() {
       document.documentElement.classList.remove('light');
     }
 
-    // Read cached user immediately for 0ms initial render
+    // Read cached user & family immediately for 0ms initial render
     const cached = sessionStorage.getItem('aura_cached_user');
     if (cached) {
       try {
         setUser(JSON.parse(cached));
+      } catch (e) {}
+    }
+    const cachedFamily = sessionStorage.getItem('aura_cached_family');
+    if (cachedFamily) {
+      try {
+        setFamilyMembers(JSON.parse(cachedFamily));
       } catch (e) {}
     }
 
@@ -96,6 +132,7 @@ export default function Navbar() {
     router.prefetch('/doctors');
     router.prefetch('/prescriptions');
     router.prefetch('/dashboard');
+    router.prefetch('/family');
     router.prefetch('/routine');
     router.prefetch('/emergency');
     router.prefetch('/diagnostics');
@@ -111,6 +148,9 @@ export default function Navbar() {
         if (data.user) {
           setUser(data.user);
           sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+          if (data.user.role === 'PATIENT') {
+            refreshFamilyMembers();
+          }
         } else {
           setUser(null);
           sessionStorage.removeItem('aura_cached_user');
@@ -123,14 +163,33 @@ export default function Navbar() {
       const updated = sessionStorage.getItem('aura_cached_user');
       if (updated) {
         try {
-          setUser(JSON.parse(updated));
+          const parsed = JSON.parse(updated);
+          setUser(parsed);
+          if (parsed?.role === 'PATIENT') refreshFamilyMembers();
         } catch (e) {}
       } else {
         setUser(null);
+        setFamilyMembers([]);
+        setActiveProfile(null);
       }
     };
+
+    const handleProfileChange = () => {
+      setActiveProfile(getActiveFamilyProfile());
+      const cachedFam = sessionStorage.getItem('aura_cached_family');
+      if (cachedFam) {
+        try {
+          setFamilyMembers(JSON.parse(cachedFam));
+        } catch (e) {}
+      }
+    };
+
     window.addEventListener('aura_auth_change', handleAuthChange);
-    return () => window.removeEventListener('aura_auth_change', handleAuthChange);
+    window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
+    return () => {
+      window.removeEventListener('aura_auth_change', handleAuthChange);
+      window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
+    };
   }, [router]);
 
   const toggleTheme = () => {
@@ -150,12 +209,16 @@ export default function Navbar() {
   const handleLogout = async () => {
     // Instant optimistic logout - zero waiting
     sessionStorage.removeItem('aura_cached_user');
+    sessionStorage.removeItem('aura_cached_family');
     sessionStorage.removeItem('aura_admin_doctors');
     sessionStorage.removeItem('aura_admin_analytics');
     sessionStorage.removeItem('aura_cached_routine');
     sessionStorage.removeItem('aura_cached_prescriptions');
     sessionStorage.removeItem('aura_cached_appointments');
+    setActiveFamilyProfile(null);
     setUser(null);
+    setFamilyMembers([]);
+    setActiveProfile(null);
     setDrawerOpen(false);
     router.push('/');
     try {
@@ -214,6 +277,13 @@ export default function Navbar() {
       // Default: PATIENT
       navLinks = [
         { href: '/dashboard', label: 'Health Dashboard', desc: 'Vitals, Physiological Body Map & Analytics', icon: HeartPulse },
+        {
+          href: '/family',
+          label: 'Family Care Hub (পরিবার)',
+          desc: 'বাবা-মা ও পরিবারের সবার প্রোফাইল ও ওষুধ ট্র্যাকিং',
+          icon: Users,
+          badge: `${familyMembers.length + 1} প্রোফাইল`,
+        },
         { href: '/hospitals', label: 'লাইভ বেড ও ICU ফাইন্ডার', desc: 'লাইভ আইসিইউ, সিসিইউ ও ভেন্টিলেটর বেড ট্র্যাকিং', icon: Building2 },
         {
           label: 'মেডিকেল আইডি ও QR কার্ড',
@@ -272,8 +342,163 @@ export default function Navbar() {
             </button>
           </div>
 
-          {/* Middle Spacer - Keeping top bar completely clean */}
-          <div className="flex-1" />
+          {/* Middle Spacer + Active Family Profile Switcher (for Patient accounts) */}
+          <div className="flex-1 flex items-center justify-center sm:justify-start sm:pl-4 px-2">
+            {user?.role === 'PATIENT' && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen((open) => !open)}
+                  className={`flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl border transition-all duration-150 active:scale-95 cursor-pointer select-none text-xs font-bold ${
+                    activeProfile
+                      ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-800 dark:text-cyan-200 shadow-sm'
+                      : 'bg-slate-100/90 dark:bg-slate-900/80 border-slate-200 dark:border-cyan-500/30 text-slate-700 dark:text-slate-200 hover:border-cyan-400/60'
+                  }`}
+                  title="Switch active family health profile"
+                >
+                  <div
+                    className={`w-6 h-6 rounded-lg bg-gradient-to-tr ${
+                      activeProfile ? getAvatarColorStyle(activeProfile.avatarColor).bg : 'from-emerald-500 to-cyan-500'
+                    } text-slate-950 font-black text-[11px] flex items-center justify-center shrink-0`}
+                  >
+                    {(activeProfile?.name || user.name || 'U').charAt(0).toUpperCase()}
+                  </div>
+                  <div className="hidden xs:flex flex-col items-start text-left leading-none">
+                    <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
+                      {activeProfile ? activeProfile.relationship : 'Self Profile'}
+                    </span>
+                    <span className="text-xs font-extrabold truncate max-w-[110px] sm:max-w-[160px]">
+                      {activeProfile ? activeProfile.name : user.name}
+                    </span>
+                  </div>
+                  <span className="xs:hidden text-xs font-extrabold truncate max-w-[75px]">
+                    {activeProfile ? activeProfile.name : 'নিজে'}
+                  </span>
+                  {familyMembers.some((m) => (m.stats?.overdueMedications?.length ?? 0) > 0) && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"
+                      title="পরিবারের কারো ওষুধ বাকি আছে"
+                    />
+                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 opacity-70 transition-transform ${profileMenuOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {profileMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setProfileMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mt-2 w-72 rounded-2xl bg-white dark:bg-[#091833] border border-slate-200 dark:border-cyan-500/30 shadow-2xl z-50 overflow-hidden">
+                      <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50 dark:bg-slate-900/70">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          প্রোফাইল পরিবর্তন করুন
+                        </span>
+                        <Link
+                          href="/family"
+                          prefetch={true}
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="text-[11px] font-bold text-teal-600 dark:text-cyan-400 hover:underline"
+                        >
+                          Manage Hub →
+                        </Link>
+                      </div>
+
+                      <div className="p-1.5 max-h-64 overflow-y-auto space-y-1">
+                        {/* Primary Self option */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveFamilyProfile(null);
+                            setProfileMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
+                            !activeProfile
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                              : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-emerald-500 to-cyan-500 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">
+                              {user.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-xs font-bold block truncate">{user.name}</span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                                নিজে (Primary Account)
+                              </span>
+                            </div>
+                          </div>
+                          {!activeProfile && <Check className="w-4 h-4 text-emerald-500 shrink-0" />}
+                        </button>
+
+                        {/* Family Members */}
+                        {familyMembers.map((member) => {
+                          const style = getAvatarColorStyle(member.avatarColor);
+                          const isSelected = activeProfile?.id === member.id;
+                          const overdueCount = member.stats?.overdueMedications?.length ?? 0;
+                          return (
+                            <button
+                              key={member.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveFamilyProfile({
+                                  id: member.id,
+                                  name: member.name,
+                                  relationship: member.relationship,
+                                  avatarColor: member.avatarColor,
+                                  age: member.age,
+                                  bloodGroup: member.bloodGroup,
+                                });
+                                setProfileMenuOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-200 border border-cyan-500/30'
+                                  : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                  className={`w-7 h-7 rounded-lg bg-gradient-to-tr ${style.bg} text-slate-950 font-black text-xs flex items-center justify-center shrink-0`}
+                                >
+                                  {member.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <span className="text-xs font-bold block truncate">{member.name}</span>
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                                    {member.relationship}
+                                    {member.bloodGroup ? ` • ${member.bloodGroup}` : ''}
+                                    {overdueCount > 0 ? ` • ⚠️ ${overdueCount} ওষুধ বাকি` : ''}
+                                  </span>
+                                </div>
+                              </div>
+                              {isSelected && <Check className="w-4 h-4 text-cyan-400 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="p-2 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/50">
+                        <Link
+                          href="/family"
+                          prefetch={true}
+                          onClick={() => setProfileMenuOpen(false)}
+                          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 hover:brightness-110 transition-all"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          <span>পরিবার কেয়ার হাব ও নতুন সদস্য যোগ</span>
+                        </Link>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Right Section: Patient Info & at the VERY FAR RIGHT CORNER: Dark Mode Toggle */}
           <div className="flex items-center gap-3 sm:gap-4">
