@@ -2,28 +2,46 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { HeartPulse, UserCheck, Pill, FileText, ShieldCheck, PlusCircle, Users } from 'lucide-react';
 import { UserSession } from '@/lib/types';
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      try {
+        const cached = sessionStorage.getItem('aura_cached_user');
+        if (cached) setUser(JSON.parse(cached));
+        else setUser(null);
+      } catch (e) {}
+    };
+
     // 0ms instant hydrate from cache
-    try {
-      const cached = sessionStorage.getItem('aura_cached_user');
-      if (cached) setUser(JSON.parse(cached));
-    } catch (e) {}
+    syncAuth();
 
     fetch('/api/auth/me')
       .then((res) => res.json())
       .then((data) => {
-        if (data.user) setUser(data.user);
-        else setUser(null);
+        if (data.user) {
+          setUser(data.user);
+          sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+        } else {
+          setUser(null);
+        }
       })
       .catch(() => setUser(null));
+
+    window.addEventListener('aura_auth_change', syncAuth);
+    return () => window.removeEventListener('aura_auth_change', syncAuth);
   }, []);
 
   // Hide bottom nav completely if unauthenticated (e.g. on landing page)
@@ -61,12 +79,16 @@ export default function BottomNav() {
       <div className="flex items-center justify-around max-w-md mx-auto">
         {items.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href;
+          const isActive = (pendingHref || pathname) === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
               prefetch={true}
+              onMouseEnter={() => router.prefetch(item.href)}
+              onClick={() => {
+                if (pathname !== item.href) setPendingHref(item.href);
+              }}
               className={`flex flex-col items-center justify-center py-1.5 px-3 rounded-2xl transition-all duration-100 active:scale-90 cursor-pointer select-none ${
                 isActive
                   ? 'text-teal-700 bg-teal-50 dark:text-cyan-400 dark:bg-cyan-950/60 font-bold border border-teal-200/80 dark:border-cyan-500/40 shadow-sm'

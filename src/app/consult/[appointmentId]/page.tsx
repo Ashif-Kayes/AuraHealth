@@ -6,6 +6,7 @@ import VideoConsultation from '@/components/VideoConsultation';
 import { AppointmentData, UserSession } from '@/lib/types';
 import { Activity } from 'lucide-react';
 import BackButton from '@/components/BackButton';
+import { getActiveFamilyProfile } from '@/lib/family-profile';
 
 export default function ConsultationPage() {
   const params = useParams();
@@ -17,18 +18,52 @@ export default function ConsultationPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    router.prefetch('/dashboard');
+    router.prefetch('/prescriptions/create');
+
+    // 0ms instant hydration from sessionStorage cache
+    let hydrated = false;
+    try {
+      const cachedUser = sessionStorage.getItem('aura_cached_user');
+      if (cachedUser) {
+        const u: UserSession = JSON.parse(cachedUser);
+        setCurrentUser(u);
+        const prof = getActiveFamilyProfile();
+        const cacheKeys = [
+          u.role === 'PATIENT' ? `aura_cached_appointments_${prof?.id || 'SELF'}` : 'aura_cached_appointments',
+          'aura_cached_appointments',
+        ];
+        for (const key of cacheKeys) {
+          const rawApps = sessionStorage.getItem(key);
+          if (rawApps) {
+            const list: AppointmentData[] = JSON.parse(rawApps);
+            const match = list.find((a) => a.id === appointmentId);
+            if (match) {
+              setAppointment(match);
+              setLoading(false);
+              hydrated = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch {}
+
     async function init() {
       try {
-        const userRes = await fetch('/api/auth/me');
-        const userData = await userRes.json();
+        const [userRes, appRes] = await Promise.all([
+          fetch('/api/auth/me'),
+          fetch('/api/appointments'),
+        ]);
+        const [userData, appData] = await Promise.all([userRes.json(), appRes.json()]);
+
         if (!userData.user) {
           router.push('/auth/login');
           return;
         }
         setCurrentUser(userData.user);
+        sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
 
-        const appRes = await fetch('/api/appointments');
-        const appData = await appRes.json();
         if (appData.appointments) {
           const match = appData.appointments.find((a: AppointmentData) => a.id === appointmentId);
           if (match) {
@@ -38,7 +73,7 @@ export default function ConsultationPage() {
       } catch (err) {
         console.error('Init consultation error:', err);
       } finally {
-        setLoading(false);
+        if (!hydrated) setLoading(false);
       }
     }
 

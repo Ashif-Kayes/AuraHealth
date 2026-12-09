@@ -128,6 +128,11 @@ export default function FamilyCareHubPage() {
   }, [router]);
 
   useEffect(() => {
+    router.prefetch('/dashboard');
+    router.prefetch('/routine');
+    router.prefetch('/doctors');
+    router.prefetch('/prescriptions');
+
     setActiveProfile(getActiveFamilyProfile());
 
     const cachedUser = sessionStorage.getItem('aura_cached_user');

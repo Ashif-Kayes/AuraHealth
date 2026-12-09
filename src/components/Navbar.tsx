@@ -131,6 +131,8 @@ export default function Navbar() {
     router.prefetch('/admin');
     router.prefetch('/doctors');
     router.prefetch('/prescriptions');
+    router.prefetch('/prescriptions/create');
+    router.prefetch('/doctor/profile');
     router.prefetch('/dashboard');
     router.prefetch('/family');
     router.prefetch('/routine');
@@ -220,6 +222,7 @@ export default function Navbar() {
     setFamilyMembers([]);
     setActiveProfile(null);
     setDrawerOpen(false);
+    window.dispatchEvent(new Event('aura_auth_change'));
     router.push('/');
     try {
       await fetch('/api/auth/me', { method: 'POST' });
@@ -233,10 +236,11 @@ export default function Navbar() {
 
   const handleNavClick = (href: string) => {
     setDrawerOpen(false);
+    setProfileMenuOpen(false);
     if (pathname !== href) {
       setOptimisticPath(href);
       setIsNavigating(true);
-      setTimeout(() => setIsNavigating(false), 300);
+      setTimeout(() => setIsNavigating(false), 3000);
     }
   };
 
@@ -333,7 +337,15 @@ export default function Navbar() {
 
             {/* Back Button */}
             <button
-              onClick={() => (typeof window !== 'undefined' && window.history.length > 1 ? router.back() : router.push(user?.role === 'ADMIN' ? '/admin' : '/dashboard'))}
+              onClick={() => {
+                setIsNavigating(true);
+                setTimeout(() => setIsNavigating(false), 3000);
+                if (typeof window !== 'undefined' && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push(user?.role === 'ADMIN' ? '/admin' : '/dashboard');
+                }
+              }}
               className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-900/80 dark:hover:bg-slate-800 dark:text-cyan-400 dark:hover:text-cyan-300 border border-slate-200 dark:border-cyan-500/30 transition-all duration-150 active:scale-90 shadow-sm group shrink-0 cursor-pointer select-none"
               title="Go back"
               aria-label="Go back"
@@ -343,13 +355,13 @@ export default function Navbar() {
           </div>
 
           {/* Middle Spacer + Active Family Profile Switcher (for Patient accounts) */}
-          <div className="flex-1 flex items-center justify-center sm:justify-start sm:pl-4 px-2">
+          <div className="flex-1 flex items-center justify-center sm:justify-start sm:pl-4 px-1 sm:px-2 min-w-0">
             {user?.role === 'PATIENT' && (
-              <div className="relative">
+              <div className="relative min-w-0">
                 <button
                   type="button"
                   onClick={() => setProfileMenuOpen((open) => !open)}
-                  className={`flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl border transition-all duration-150 active:scale-95 cursor-pointer select-none text-xs font-bold ${
+                  className={`flex items-center gap-1.5 sm:gap-2 px-2 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl border transition-all duration-150 active:scale-95 cursor-pointer select-none text-xs font-bold max-w-full ${
                     activeProfile
                       ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-800 dark:text-cyan-200 shadow-sm'
                       : 'bg-slate-100/90 dark:bg-slate-900/80 border-slate-200 dark:border-cyan-500/30 text-slate-700 dark:text-slate-200 hover:border-cyan-400/60'
@@ -363,15 +375,15 @@ export default function Navbar() {
                   >
                     {(activeProfile?.name || user.name || 'U').charAt(0).toUpperCase()}
                   </div>
-                  <div className="hidden xs:flex flex-col items-start text-left leading-none">
+                  <div className="hidden sm:flex flex-col items-start text-left leading-none">
                     <span className="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
                       {activeProfile ? activeProfile.relationship : 'Self Profile'}
                     </span>
-                    <span className="text-xs font-extrabold truncate max-w-[110px] sm:max-w-[160px]">
+                    <span className="text-xs font-extrabold truncate max-w-[110px] md:max-w-[160px]">
                       {activeProfile ? activeProfile.name : user.name}
                     </span>
                   </div>
-                  <span className="xs:hidden text-xs font-extrabold truncate max-w-[75px]">
+                  <span className="sm:hidden text-[11px] font-extrabold truncate max-w-[70px]">
                     {activeProfile ? activeProfile.name : 'নিজে'}
                   </span>
                   {familyMembers.some((m) => (m.stats?.overdueMedications?.length ?? 0) > 0) && (
@@ -400,7 +412,8 @@ export default function Navbar() {
                         <Link
                           href="/family"
                           prefetch={true}
-                          onClick={() => setProfileMenuOpen(false)}
+                          onMouseEnter={() => router.prefetch('/family')}
+                          onClick={() => handleNavClick('/family')}
                           className="text-[11px] font-bold text-teal-600 dark:text-cyan-400 hover:underline"
                         >
                           Manage Hub →
@@ -486,7 +499,8 @@ export default function Navbar() {
                         <Link
                           href="/family"
                           prefetch={true}
-                          onClick={() => setProfileMenuOpen(false)}
+                          onMouseEnter={() => router.prefetch('/family')}
+                          onClick={() => handleNavClick('/family')}
                           className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 hover:brightness-110 transition-all"
                         >
                           <Users className="w-3.5 h-3.5" />
@@ -501,14 +515,14 @@ export default function Navbar() {
           </div>
 
           {/* Right Section: Patient Info & at the VERY FAR RIGHT CORNER: Dark Mode Toggle */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
             {/* Patient Name on Top, Logout Option directly underneath */}
             {user && (
-              <div className="flex items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <div className="flex flex-col items-end text-right">
-                  {/* Patient Name & Role Badge (Prominent Font) */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-tight tracking-tight">
+                  {/* Patient Name & Role Badge (Hidden on narrow <640px phones to prevent header overflow; visible inside drawer) */}
+                  <div className="hidden sm:flex items-center gap-2">
+                    <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-tight tracking-tight truncate max-w-[150px] md:max-w-none">
                       {user.name}
                     </span>
                     <span className="text-[10px] uppercase font-bold text-teal-600 dark:text-cyan-400 bg-teal-50 dark:bg-cyan-500/10 px-2 py-0.5 rounded-md border border-teal-500/20 dark:border-cyan-500/30">
@@ -516,19 +530,19 @@ export default function Navbar() {
                     </span>
                   </div>
 
-                  {/* Logout Button directly underneath Patient Name (Bigger, Clear Font) */}
+                  {/* Logout Button */}
                   <button
                     onClick={handleLogout}
                     title="Log out of AuraHealth"
-                    className="flex items-center gap-1.5 mt-1 text-xs sm:text-sm font-bold text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 hover:underline transition-all duration-150 active:scale-95 cursor-pointer select-none"
+                    className="flex items-center gap-1 sm:gap-1.5 sm:mt-1 px-2 py-1.5 sm:p-0 rounded-xl sm:rounded-none bg-rose-500/10 sm:bg-transparent border border-rose-500/25 sm:border-0 text-xs sm:text-sm font-bold text-rose-500 hover:text-rose-600 dark:text-rose-400 dark:hover:text-rose-300 hover:underline transition-all duration-150 active:scale-95 cursor-pointer select-none"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>Logout</span>
                   </button>
                 </div>
 
-                {/* User Avatar Circle */}
-                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm flex items-center justify-center shadow-md select-none shrink-0 border border-teal-400/30">
+                {/* User Avatar Circle (Desktop/Tablet) */}
+                <div className="hidden sm:flex w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm items-center justify-center shadow-md select-none shrink-0 border border-teal-400/30">
                   {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
                 </div>
               </div>

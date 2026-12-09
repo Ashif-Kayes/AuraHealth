@@ -53,6 +53,10 @@ export default function DashboardPage() {
         }
         const active = appData.appointments.find((a: AppointmentData) => a.status === 'CONFIRMED');
         setUpcomingAppointment(active || null);
+        // Prefetch active consultation routes so video room opens instantaneously
+        appData.appointments.slice(0, 5).forEach((apt: AppointmentData) => {
+          router.prefetch(`/consult/${apt.id}`);
+        });
       }
     } catch (err) {
       console.error('Failed to load appointments:', err);
@@ -60,6 +64,14 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
+    router.prefetch('/emergency');
+    router.prefetch('/followup');
+    router.prefetch('/prescriptions');
+    router.prefetch('/prescriptions/create');
+    router.prefetch('/doctor/profile');
+    router.prefetch('/family');
+    router.prefetch('/doctors');
+
     const prof = getActiveFamilyProfile();
     setActiveProfile(prof);
 

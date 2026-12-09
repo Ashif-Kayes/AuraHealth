@@ -138,6 +138,9 @@ model Appointment {
   consultationFee    Float         @default(800.0)
   isPaid             Boolean       @default(true)
   meetingRoomId      String?
+  doctorPeerId       String?
+  patientPeerId      String?
+  consultChatJson    String?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 

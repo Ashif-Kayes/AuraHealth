@@ -117,7 +117,8 @@ export default function PublicMedicalIdPage() {
         </p>
         <Link
           href="/"
-          className="px-6 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all"
+          prefetch={true}
+          className="px-6 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all active:scale-95 cursor-pointer"
         >
           Return to AuraHealth Home
         </Link>

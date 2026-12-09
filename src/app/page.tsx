@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   LogIn,
   UserPlus,
@@ -15,10 +16,17 @@ import {
 import { UserSession } from '@/lib/types';
 
 export default function HomePage() {
+  const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
   const [activeTab, setActiveTab] = useState<number>(0);
 
   useEffect(() => {
+    // Prefetch primary entry routes so every button transitions instantaneously
+    router.prefetch('/auth/login');
+    router.prefetch('/auth/register');
+    router.prefetch('/dashboard');
+    router.prefetch('/admin');
+
     try {
       const cached = sessionStorage.getItem('aura_cached_user');
       if (cached) setUser(JSON.parse(cached));
@@ -35,7 +43,7 @@ export default function HomePage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [router]);
 
   const features = [
     {
