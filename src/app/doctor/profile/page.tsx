@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Award,
+  BarChart3,
   Building2,
   CalendarClock,
   CheckCircle2,
@@ -32,6 +33,8 @@ import {
 import { emptyWeeklySchedule, WEEK_DAYS, WeekDay, WeeklySchedule } from '@/lib/doctor-schedule';
 import BackButton from '@/components/BackButton';
 import { formatCurrencyBDT } from '@/lib/utils';
+
+type ProfileTab = 'profile' | 'schedule' | 'analytics' | 'privacy' | 'security';
 
 const DEPARTMENT_OPTIONS = [
   'Cardiology',
@@ -73,14 +76,10 @@ function timeInputValue(label: string) {
   return `${String(hour).padStart(2, '0')}:${match[2]}`;
 }
 
-function readImageAsDataUrl(file: File, maxBytes = 480_000): Promise<string> {
+function readImageAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!['image/png', 'image/jpeg', 'image/jpg'].includes(file.type)) {
-      reject(new Error('Please choose a PNG or JPG image file.'));
-      return;
-    }
-    if (file.size > maxBytes) {
-      reject(new Error('Image file must be under 480 KB.'));
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please choose a valid image file.'));
       return;
     }
     const reader = new FileReader();
@@ -94,6 +93,7 @@ function readImageAsDataUrl(file: File, maxBytes = 480_000): Promise<string> {
 }
 
 export default function DoctorProfileSettingsPage() {
+  const [activeTab, setActiveTab] = useState<ProfileTab>('profile');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -207,7 +207,7 @@ export default function DoctorProfileSettingsPage() {
       }
       return next;
     });
-    setSuccess(`Copied ${sourceDay} schedule to ${targetDays.length} days. Click Save Profile to apply.`);
+    setSuccess(`Copied ${sourceDay} schedule to ${targetDays.length} days. Click Save Changes to apply.`);
     setError('');
   };
 
@@ -289,11 +289,36 @@ export default function DoctorProfileSettingsPage() {
         // Ignore storage errors
       }
 
-      setSuccess('Doctor profile, privacy preferences, and weekly schedule updated successfully.');
+      setSuccess('Profile details saved successfully.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save settings.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleLeave = async () => {
+    const nextLeave = !isOnLeave;
+    setIsOnLeave(nextLeave);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await fetch('/api/doctors/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isOnLeave: nextLeave }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not update availability.');
+      hydrateFromProfile(data.profile);
+      setSuccess(
+        nextLeave
+          ? 'Booking status set to On Leave. Patient bookings are paused while keeping your slots.'
+          : 'You are now Available for patient bookings.'
+      );
+    } catch (err) {
+      setIsOnLeave(!nextLeave);
+      setError(err instanceof Error ? err.message : 'Could not update availability.');
     }
   };
 
@@ -331,122 +356,140 @@ export default function DoctorProfileSettingsPage() {
     }
   };
 
-  return (
-    <div className="min-h-screen pt-6 pb-20 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-2">
-          <BackButton label="Back to Dashboard" href="/dashboard" />
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Doctor Profile & Privacy Controls
-            </h1>
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                verificationStatus === 'VERIFIED'
-                  ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {verificationStatus} • {bmdcRegNum || 'BMDC'}
-            </span>
-          </div>
-          <p className="text-sm text-slate-400">
-            Control what patients see publicly in Doctor Finder vs. what stays strictly private inside your doctor workspace.
-          </p>
-        </div>
+  const navOptions: Array<{ id: ProfileTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'profile', label: 'Profile Details', icon: Stethoscope },
+    { id: 'schedule', label: 'Weekly Schedule', icon: CalendarClock },
+    { id: 'analytics', label: 'Practice Analytics', icon: BarChart3 },
+    { id: 'privacy', label: 'Confidential & Signature', icon: FileSignature },
+    { id: 'security', label: 'Password & Security', icon: KeyRound },
+  ];
 
-        {/* Booking Availability / On-Leave Switch */}
+  return (
+    <div className="min-h-screen pt-6 pb-20 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-5">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-3">
+        <BackButton label="Back to Dashboard" href="/dashboard" />
         {!loading && (
           <button
             type="button"
-            onClick={() => setIsOnLeave((v) => !v)}
-            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer shrink-0 ${
+            onClick={handleToggleLeave}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
               isOnLeave
                 ? 'bg-rose-500/15 border-rose-500/40 text-rose-200 hover:bg-rose-500/25'
                 : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/25'
             }`}
           >
             {isOnLeave ? <PauseCircle className="w-4 h-4 text-rose-400" /> : <PlayCircle className="w-4 h-4 text-emerald-400" />}
-            <div className="text-left">
-              <div className="text-[10px] uppercase tracking-wider opacity-80">Booking Status</div>
-              <div>{isOnLeave ? 'On Leave (Bookings Paused)' : 'Available for Booking'}</div>
-            </div>
+            <span>{isOnLeave ? 'On Leave (Paused)' : 'Available for Booking'}</span>
           </button>
         )}
       </div>
 
       {loading ? (
         <div className="glass-card rounded-2xl p-8 border border-white/10 text-sm text-slate-400">
-          Loading doctor profile and private practice metrics...
+          Loading doctor profile...
         </div>
       ) : (
         <>
-          {/* Private Analytics Overview */}
-          <section className="glass-card rounded-2xl p-5 border border-white/10 space-y-3">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
-                <Lock className="w-3.5 h-3.5" />
-                <span>Private Practice Analytics (Only Visible to You)</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs text-amber-300 font-semibold">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                <span>
-                  {rating.toFixed(1)} Rating ({totalReviews} reviews)
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                <div className="text-[11px] text-slate-400">Total Appointments</div>
-                <div className="text-xl font-black text-white mt-0.5">{analytics.totalAppointments}</div>
-                <div className="text-[11px] text-cyan-400 mt-0.5">{analytics.confirmedAppointments} active confirmed</div>
-              </div>
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                <div className="text-[11px] text-slate-400">Completed Consults</div>
-                <div className="text-xl font-black text-white mt-0.5">{analytics.completedAppointments}</div>
-                <div className="text-[11px] text-emerald-400 mt-0.5">{analytics.paidAppointments} paid visits</div>
-              </div>
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                <div className="text-[11px] text-slate-400">Total Paid Revenue</div>
-                <div className="text-xl font-black text-emerald-300 mt-0.5">
-                  {formatCurrencyBDT(analytics.totalRevenueBDT)}
+          {/* Front Doctor Overview Card (Always in Front) */}
+          <section className="glass-card rounded-2xl p-5 sm:p-6 border border-white/10">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <img
+                  src={avatar || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200'}
+                  alt={name || 'Doctor Profile'}
+                  className="w-20 h-20 rounded-2xl object-cover border-2 border-emerald-500/40 bg-slate-900 shrink-0"
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                      {name || 'Doctor Profile'}
+                    </h1>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        verificationStatus === 'VERIFIED'
+                          ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      {verificationStatus} • {bmdcRegNum || 'BMDC'}
+                    </span>
+                  </div>
+                  <p className="text-sm text-emerald-300 font-semibold">
+                    {specialization} {degrees ? `• ${degrees}` : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+                    <span className="inline-flex items-center gap-1">
+                      <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                      {hospital}
+                    </span>
+                    <span>{experienceYears}+ Years Experience</span>
+                    <span className="text-white font-semibold">{formatCurrencyBDT(Number(fee) || 0)} Fee</span>
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      {rating.toFixed(1)} ({totalReviews})
+                    </span>
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Private billing total</div>
-              </div>
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                <div className="text-[11px] text-slate-400">E-Prescriptions Issued</div>
-                <div className="text-xl font-black text-white mt-0.5">{analytics.totalPrescriptions}</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Signed clinical records</div>
               </div>
             </div>
           </section>
 
-          <form onSubmit={saveSettings} className="space-y-6">
-            {error && (
-              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-            {success && (
-              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{success}</span>
-              </div>
-            )}
+          {/* Horizontal Text Option Bar */}
+          <nav
+            aria-label="Doctor profile sections"
+            className="flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl bg-white/[0.04] border border-white/10"
+          >
+            {navOptions.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setError('');
+                    setSuccess('');
+                  }}
+                  className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-            {/* SECTION 1: PUBLIC CLINICAL PROFILE */}
-            <section className="glass-card rounded-2xl p-6 border border-white/10 space-y-5">
+          {/* Global Status Feedback */}
+          {error && (
+            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+          {success && (
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{success}</span>
+            </div>
+          )}
+
+          {/* OPTION 1 (DEFAULT IN FRONT): PROFILE DETAILS */}
+          {activeTab === 'profile' && (
+            <form onSubmit={saveSettings} className="glass-card rounded-2xl p-6 border border-white/10 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400">
                     <Stethoscope className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-white">Public Clinical Profile</h2>
+                    <h2 className="text-base font-bold text-white">Profile Details</h2>
                     <p className="text-xs text-slate-400">Displayed to patients on Doctor Finder and booking cards.</p>
                   </div>
                 </div>
@@ -456,7 +499,7 @@ export default function DoctorProfileSettingsPage() {
                 </span>
               </div>
 
-              {/* Photo + Name */}
+              {/* Photo Upload (No Limit) */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-xl bg-white/[0.03] border border-white/10">
                 <img
                   src={avatar || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200'}
@@ -467,8 +510,8 @@ export default function DoctorProfileSettingsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Photo (PNG/JPG)</span>
-                      <input type="file" accept="image/png,image/jpeg,image/jpg" className="hidden" onChange={handleAvatarUpload} />
+                      <span>Upload Photo</span>
+                      <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
                     </label>
                     {avatar && (
                       <button
@@ -484,7 +527,7 @@ export default function DoctorProfileSettingsPage() {
                     type="text"
                     value={avatar}
                     onChange={(e) => setAvatar(e.target.value)}
-                    placeholder="Or paste public photo URL (https://...)"
+                    placeholder="Or paste photo URL (https://...)"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950/70 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -612,10 +655,23 @@ export default function DoctorProfileSettingsPage() {
                 />
                 <div className="text-[11px] text-slate-500 text-right mt-1">{bio.length}/1000</div>
               </div>
-            </section>
 
-            {/* SECTION 2: SMART WEEKLY SCHEDULE & LEAVE CONTROL */}
-            <section className="glass-card rounded-2xl p-6 border border-white/10 space-y-4">
+              <div className="flex justify-end pt-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-extrabold text-sm hover:brightness-110 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-60 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{saving ? 'Saving...' : 'Save Profile Details'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* OPTION 2: WEEKLY SCHEDULE */}
+          {activeTab === 'schedule' && (
+            <form onSubmit={saveSettings} className="glass-card rounded-2xl p-6 border border-white/10 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl bg-cyan-500/15 text-cyan-400">
@@ -631,7 +687,6 @@ export default function DoctorProfileSettingsPage() {
                   </div>
                 </div>
 
-                {/* Quick 1-click Copy Tools */}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -737,10 +792,66 @@ export default function DoctorProfileSettingsPage() {
                   </div>
                 ))}
               </div>
-            </section>
 
-            {/* SECTION 3: PRIVATE CONTACT & DIGITAL SIGNATURE */}
-            <section className="glass-card rounded-2xl p-6 border border-white/10 space-y-5">
+              <div className="flex justify-end pt-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-extrabold text-sm hover:brightness-110 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-60 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{saving ? 'Saving Schedule...' : 'Save Weekly Schedule'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* OPTION 3: PRIVATE ANALYTICS */}
+          {activeTab === 'analytics' && (
+            <section className="glass-card rounded-2xl p-6 border border-white/10 space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                  <Lock className="w-4 h-4" />
+                  <span>Private Practice Analytics (Only Visible to You)</span>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs text-amber-300 font-semibold">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                  <span>
+                    {rating.toFixed(1)} Rating ({totalReviews} reviews)
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4">
+                  <div className="text-xs text-slate-400">Total Appointments</div>
+                  <div className="text-2xl font-black text-white mt-1">{analytics.totalAppointments}</div>
+                  <div className="text-xs text-cyan-400 mt-1">{analytics.confirmedAppointments} active confirmed</div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4">
+                  <div className="text-xs text-slate-400">Completed Consults</div>
+                  <div className="text-2xl font-black text-white mt-1">{analytics.completedAppointments}</div>
+                  <div className="text-xs text-emerald-400 mt-1">{analytics.paidAppointments} paid visits</div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4">
+                  <div className="text-xs text-slate-400">Total Paid Revenue</div>
+                  <div className="text-2xl font-black text-emerald-300 mt-1">
+                    {formatCurrencyBDT(analytics.totalRevenueBDT)}
+                  </div>
+                  <div className="text-xs text-slate-400 mt-1">Private billing total</div>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4">
+                  <div className="text-xs text-slate-400">E-Prescriptions Issued</div>
+                  <div className="text-2xl font-black text-white mt-1">{analytics.totalPrescriptions}</div>
+                  <div className="text-xs text-slate-400 mt-1">Signed clinical records</div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* OPTION 4: CONFIDENTIAL DETAILS & DIGITAL SIGNATURE */}
+          {activeTab === 'privacy' && (
+            <form onSubmit={saveSettings} className="glass-card rounded-2xl p-6 border border-white/10 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl bg-amber-500/15 text-amber-400">
@@ -787,7 +898,7 @@ export default function DoctorProfileSettingsPage() {
                 </div>
               </div>
 
-              {/* Digital Signature */}
+              {/* Digital Signature (No Size Limit) */}
               <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -796,14 +907,14 @@ export default function DoctorProfileSettingsPage() {
                       <span>Official Digital Signature (E-Prescription PDFs Only)</span>
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Stored securely in your encrypted vault and stamped exclusively at the bottom of prescriptions you issue.
+                      Stored securely in your private vault and stamped exclusively at the bottom of prescriptions you issue.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>{signatureUrl ? 'Replace Signature' : 'Upload PNG/JPG'}</span>
-                      <input type="file" accept="image/png,image/jpeg,image/jpg" className="hidden" onChange={handleSignatureUpload} />
+                      <span>{signatureUrl ? 'Replace Signature' : 'Upload Signature'}</span>
+                      <input type="file" accept="image/*" className="hidden" onChange={handleSignatureUpload} />
                     </label>
                     {signatureUrl && (
                       <button
@@ -835,98 +946,100 @@ export default function DoctorProfileSettingsPage() {
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-extrabold text-sm hover:brightness-110 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-60 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{saving ? 'Saving All Settings...' : 'Save Profile & Privacy Settings'}</span>
+                  <span>{saving ? 'Saving...' : 'Save Confidential & Signature'}</span>
                 </button>
               </div>
-            </section>
-          </form>
+            </form>
+          )}
 
-          {/* SECTION 4: SECURITY / PASSWORD CHANGE */}
-          <form onSubmit={handlePasswordChange} className="glass-card rounded-2xl p-6 border border-white/10 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-rose-500/15 text-rose-400">
-                  <KeyRound className="w-5 h-5" />
+          {/* OPTION 5: PASSWORD & SECURITY */}
+          {activeTab === 'security' && (
+            <form onSubmit={handlePasswordChange} className="glass-card rounded-2xl p-6 border border-white/10 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-rose-500/15 text-rose-400">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-white">Account Security & Password</h2>
+                    <p className="text-xs text-slate-400">
+                      Bcrypt hashed password update with full security audit logging.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPasswords((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <span>{showPasswords ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+
+              {passwordError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{passwordError}</span>
+                </div>
+              )}
+              {passwordSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{passwordSuccess}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Current Password</label>
+                  <input
+                    type={showPasswords ? 'text' : 'password'}
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter current password"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-white">Account Security & Password</h2>
-                  <p className="text-xs text-slate-400">
-                    Bcrypt hashed password update with full security audit logging.
-                  </p>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">New Password (min 6 chars)</label>
+                  <input
+                    type={showPasswords ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New Password</label>
+                  <input
+                    type={showPasswords ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repeat new password"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowPasswords((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
-              >
-                {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                <span>{showPasswords ? 'Hide' : 'Show'}</span>
-              </button>
-            </div>
 
-            {passwordError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{passwordError}</span>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingPassword}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15 transition-all disabled:opacity-60 cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-rose-400" />
+                  <span>{savingPassword ? 'Updating Password...' : 'Change Account Password'}</span>
+                </button>
               </div>
-            )}
-            {passwordSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{passwordSuccess}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Current Password</label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-sm text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">New Password (min 6 chars)</label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-sm text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New Password</label>
-                <input
-                  type={showPasswords ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repeat new password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-sm text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={savingPassword}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15 transition-all disabled:opacity-60 cursor-pointer"
-              >
-                <KeyRound className="w-4 h-4 text-rose-400" />
-                <span>{savingPassword ? 'Updating Password...' : 'Change Account Password'}</span>
-              </button>
-            </div>
-          </form>
+            </form>
+          )}
         </>
       )}
     </div>

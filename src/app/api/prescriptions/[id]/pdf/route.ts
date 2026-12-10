@@ -95,7 +95,12 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     // Doctor Digital Signature Footer
     if (signatureDoc?.fileUrl) {
       try {
-        const format = signatureDoc.fileUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+        const lower = signatureDoc.fileUrl.toLowerCase();
+        const format = lower.startsWith('data:image/png')
+          ? 'PNG'
+          : lower.startsWith('data:image/webp')
+            ? 'WEBP'
+            : 'JPEG';
         pdf.addImage(signatureDoc.fileUrl, format, 142, 241, 46, 16);
       } catch {
         // Skip invalid image bytes without breaking PDF generation

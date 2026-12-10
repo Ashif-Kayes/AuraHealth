@@ -16,17 +16,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidImageInput(value: unknown, maxLength = 750_000): value is string {
+function isValidImageInput(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > maxLength) return false;
-  return (
-    trimmed.startsWith('data:image/png;base64,') ||
-    trimmed.startsWith('data:image/jpeg;base64,') ||
-    trimmed.startsWith('data:image/jpg;base64,') ||
-    trimmed.startsWith('data:image/webp;base64,') ||
-    /^https?:\/\/\S+$/i.test(trimmed)
-  );
+  if (!trimmed) return false;
+  return /^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed) || /^https?:\/\/\S+$/i.test(trimmed);
 }
 
 async function buildPrivateDoctorProfileResponse(doctorId: string, userId: string) {
@@ -196,7 +190,7 @@ export async function PUT(req: Request) {
       } else if (isValidImageInput(body.avatar)) {
         userUpdateData.avatar = body.avatar.trim();
       } else {
-        return NextResponse.json({ error: 'Provide a valid image URL or PNG/JPG upload (under 500 KB).' }, { status: 400 });
+        return NextResponse.json({ error: 'Provide a valid image file or URL.' }, { status: 400 });
       }
     }
 
@@ -285,30 +279,26 @@ export async function PUT(req: Request) {
       });
     }
 
-    // Handle private doctor digital signature (PNG/JPG stored privately in MedicalDocument)
+    // Handle private doctor digital signature (any image format/size stored privately in MedicalDocument)
     if (body.signatureUrl !== undefined) {
       if (body.signatureUrl === '' || body.signatureUrl === null) {
         await prisma.medicalDocument.deleteMany({
           where: { userId: user.id, category: 'DOCTOR_SIGNATURE' },
         });
-      } else if (
-        typeof body.signatureUrl === 'string' &&
-        (body.signatureUrl.startsWith('data:image/png;base64,') ||
-          body.signatureUrl.startsWith('data:image/jpeg;base64,') ||
-          body.signatureUrl.startsWith('data:image/jpg;base64,')) &&
-        body.signatureUrl.length <= 750_000
-      ) {
+      } else if (isValidImageInput(body.signatureUrl)) {
+        const trimmedSig = body.signatureUrl.trim();
         const existingSig = await prisma.medicalDocument.findFirst({
           where: { userId: user.id, category: 'DOCTOR_SIGNATURE' },
           select: { id: true },
         });
+        const sigMimeMatch = trimmedSig.match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
         const sigData = {
           title: 'Doctor Digital Signature',
           category: 'DOCTOR_SIGNATURE',
-          fileUrl: body.signatureUrl,
-          fileType: body.signatureUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg',
-          fileSize: body.signatureUrl.length,
-          description: 'Private verified signature embedded on official AuraHealth E-Prescriptions.',
+          fileUrl: trimmedSig,
+          fileType: sigMimeMatch ? sigMimeMatch[1].toLowerCase() : 'image/png',
+          fileSize: trimmedSig.length,
+          notes: 'Private verified signature embedded on official AuraHealth E-Prescriptions.',
         };
         if (existingSig) {
           await prisma.medicalDocument.update({ where: { id: existingSig.id }, data: sigData });
@@ -319,7 +309,7 @@ export async function PUT(req: Request) {
         }
       } else {
         return NextResponse.json(
-          { error: 'Digital signature must be a PNG or JPG image under 500 KB.' },
+          { error: 'Digital signature must be a valid image file or URL.' },
           { status: 400 }
         );
       }

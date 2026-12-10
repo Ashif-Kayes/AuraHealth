@@ -190,7 +190,12 @@ export default function PrescriptionPdfModal({ prescription, onClose }: Props) {
       // Doctor Digital Signature Footer
       if (prescription.doctorSignatureUrl) {
         try {
-          const format = prescription.doctorSignatureUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+          const lower = prescription.doctorSignatureUrl.toLowerCase();
+          const format = lower.startsWith('data:image/png')
+            ? 'PNG'
+            : lower.startsWith('data:image/webp')
+              ? 'WEBP'
+              : 'JPEG';
           doc.addImage(prescription.doctorSignatureUrl, format, 142, 241, 46, 16);
         } catch {
           // Skip invalid signature image without blocking PDF download
