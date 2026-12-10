@@ -1150,6 +1150,24 @@ export default function EmergencyCarePage() {
                   </div>
                 ))}
               </div>
+
+              {donors.length === 0 && (
+                <div className="p-8 text-center rounded-2xl bg-white/[0.03] border border-dashed border-white/10 space-y-2.5">
+                  <p className="text-sm font-semibold text-slate-300">
+                    এই জেলায় বা ফিল্টারে কোনো ব্লাড ব্যাংক বা রক্তদাতা পাওয়া যায়নি।
+                  </p>
+                  <button
+                    onClick={() => {
+                      setSelectedDistrict('ALL');
+                      setSelectedGroup('ALL');
+                      setSearchQuery('');
+                    }}
+                    className="px-4 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/30 transition-colors"
+                  >
+                    সকল জেলা দেখুন (Reset Filter)
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

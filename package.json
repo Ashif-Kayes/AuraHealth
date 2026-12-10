@@ -8,7 +8,7 @@
     "postinstall": "prisma generate",
     "start": "next start",
     "lint": "next lint",
-    "seed": "node prisma/seed.js"
+    "seed": "node prisma/seed.js && node prisma/seed-pharmacy.js && node prisma/seed-diagnostics.js && node prisma/seed-emergency.js"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",

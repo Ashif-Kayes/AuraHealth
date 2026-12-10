@@ -1070,6 +1070,23 @@ export default function DiagnosticsPage() {
             })}
           </div>
 
+          {!loadingTests && filteredTests.length === 0 && (
+            <div className="p-8 text-center rounded-2xl bg-white/[0.03] border border-dashed border-white/10 space-y-2.5">
+              <p className="text-sm font-semibold text-slate-300">
+                দুঃখিত, আপনার সার্চ বা ক্যাটাগরি অনুযায়ী কোনো ডায়াগনস্টিক টেস্ট পাওয়া যায়নি।
+              </p>
+              <button
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('ALL');
+                }}
+                className="px-4 py-1.5 rounded-xl bg-teal-500/20 text-teal-400 border border-teal-500/30 text-xs font-bold hover:bg-teal-500/30 transition-colors"
+              >
+                সব পরীক্ষা দেখুন (Reset Filter)
+              </button>
+            </div>
+          )}
+
           {/* Sticky Floating Cart Banner if tests are selected */}
           {selectedTests.length > 0 && (
             <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-2xl px-4">

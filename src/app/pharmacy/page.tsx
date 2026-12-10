@@ -1009,6 +1009,23 @@ function PharmacyContent() {
                 </div>
               ))}
             </div>
+
+            {filteredMedicines.length === 0 && (
+              <div className="p-8 text-center rounded-2xl bg-white/[0.03] border border-dashed border-white/10 space-y-2.5">
+                <p className="text-sm font-semibold text-slate-300">
+                  দুঃখিত, &ldquo;{searchFilter || selectedCategory}&rdquo; অনুযায়ী কোনো ঔষধ পাওয়া যায়নি।
+                </p>
+                <button
+                  onClick={() => {
+                    setSearchFilter('');
+                    setSelectedCategory('ALL');
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-bold hover:bg-emerald-500/30 transition-colors"
+                >
+                  সব ঔষধ দেখুন (Reset Filter)
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

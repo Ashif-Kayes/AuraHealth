@@ -19,6 +19,12 @@ import {
   RefreshCw,
   Volume2,
   Clock,
+  Maximize2,
+  Minimize2,
+  Bluetooth,
+  Headphones,
+  Check,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { AppointmentData, UserSession } from '@/lib/types';
@@ -186,6 +192,17 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const [callSeconds, setCallSeconds] = useState(0);
   const [sharingScreen, setSharingScreen] = useState(false);
   const [canShareScreen, setCanShareScreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showFullscreenChat, setShowFullscreenChat] = useState(false);
+  const [audioMenuOpen, setAudioMenuOpen] = useState(false);
+  const [audioRoute, setAudioRoute] = useState<'speaker' | 'bluetooth'>('speaker');
+  const [audioDevices, setAudioDevices] = useState<{
+    outputs: MediaDeviceInfo[];
+    inputs: MediaDeviceInfo[];
+  }>({ outputs: [], inputs: [] });
+  const [selectedOutputId, setSelectedOutputId] = useState<string>('default');
+  const [selectedMicId, setSelectedMicId] = useState<string>('default');
+  const [audioNotice, setAudioNotice] = useState<string>('');
   const [chatStatus, setChatStatus] = useState('Connecting chat…');
   const [reconnectTick, setReconnectTick] = useState(0);
 
@@ -214,9 +231,102 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const teardownRef = useRef<() => void>(() => {});
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const stageContainerRef = useRef<HTMLDivElement>(null);
   const latestOtherPeerIdRef = useRef<string | null>(null);
   const lastDialedPeerIdRef = useRef<string | null>(null);
   const isConnectedRef = useRef(false);
+  const audioRouteRef = useRef<'speaker' | 'bluetooth'>('speaker');
+  const selectedOutputIdRef = useRef<string>('default');
+  const audioEnabledRef = useRef(true);
+  const hadHeadsetRef = useRef(false);
+  const switchAudioRouteRef = useRef<
+    (target: 'speaker' | 'bluetooth', explicitOutputId?: string, explicitInputId?: string, silent?: boolean) => Promise<void>
+  >(async () => {});
+
+  useEffect(() => {
+    audioEnabledRef.current = audioEnabled;
+  }, [audioEnabled]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isFullscreen) {
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prev;
+      };
+    }
+  }, [isFullscreen]);
+
+  const isBluetoothOrHeadsetLabel = (label: string) =>
+    /bluetooth|headset|headphone|earphone|earbuds|airpods|buds|hands-free|handsfree|wired|usb audio|sco/i.test(
+      label
+    );
+
+  const refreshMediaDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+      return { outputs: [] as MediaDeviceInfo[], inputs: [] as MediaDeviceInfo[] };
+    }
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const outputs = all.filter((d) => d.kind === 'audiooutput');
+      const inputs = all.filter((d) => d.kind === 'audioinput');
+      setAudioDevices({ outputs, inputs });
+      const hasBt =
+        inputs.some((d) => isBluetoothOrHeadsetLabel(d.label)) ||
+        outputs.some((d) => isBluetoothOrHeadsetLabel(d.label));
+      hadHeadsetRef.current = hasBt;
+      return { outputs, inputs };
+    } catch {
+      return { outputs: [] as MediaDeviceInfo[], inputs: [] as MediaDeviceInfo[] };
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMediaDevices();
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices) return;
+    const onDeviceChange = () => {
+      void (async () => {
+        const hadBefore = hadHeadsetRef.current;
+        const { outputs, inputs } = await refreshMediaDevices();
+        const btIn = inputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
+        const btOut = outputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
+        const hasNow = Boolean(btIn || btOut);
+
+        // Like native mobile video calls: auto-switch when Bluetooth / earphone connects or disconnects mid-call
+        if (hasNow && !hadBefore && localStreamRef.current) {
+          await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId);
+        } else if (!hasNow && audioRouteRef.current === 'bluetooth' && localStreamRef.current) {
+          await switchAudioRouteRef.current('speaker');
+        }
+      })();
+    };
+    navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
+    return () => {
+      navigator.mediaDevices.removeEventListener?.('devicechange', onDeviceChange);
+    };
+  }, [refreshMediaDevices]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        // Keep user control clean if exited via Esc
+        setIsFullscreen((prev) => (prev ? false : prev));
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAudioMenuOpen(false);
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     isConnectedRef.current = connected;
@@ -255,10 +365,21 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
 
   const playRemoteStream = useCallback(async (stream: MediaStream) => {
     remoteStreamRef.current = stream;
-    const videoEl = remoteVideoRef.current;
+    const videoEl = remoteVideoRef.current as
+      | (HTMLVideoElement & { setSinkId?: (sinkId: string) => Promise<void> })
+      | null;
     if (!videoEl) return;
     videoEl.srcObject = stream;
     videoEl.muted = false;
+    if (
+      selectedOutputIdRef.current &&
+      selectedOutputIdRef.current !== 'default' &&
+      typeof videoEl.setSinkId === 'function'
+    ) {
+      try {
+        await videoEl.setSinkId(selectedOutputIdRef.current);
+      } catch {}
+    }
     try {
       await videoEl.play();
       setNeedsUserPlay(false);
@@ -539,6 +660,26 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       setHasRealVideo(Boolean(localStream?.getVideoTracks().length));
       setHasRealAudio(Boolean(localStream?.getAudioTracks().length));
 
+      // Attach auto-recovery if Bluetooth headset mic dies mid-call, and sync initial BT state
+      const initialAudioTrack = localStream?.getAudioTracks()[0];
+      if (initialAudioTrack) {
+        initialAudioTrack.onended = () => {
+          if (!disposed) {
+            void switchAudioRouteRef.current('speaker');
+          }
+        };
+      }
+      void refreshMediaDevices().then(({ outputs, inputs }) => {
+        if (disposed) return;
+        const btOut = outputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
+        const btIn = inputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
+        if (btOut || btIn) {
+          audioRouteRef.current = 'bluetooth';
+          setAudioRoute('bluetooth');
+          void switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, true);
+        }
+      });
+
       if (localVideoRef.current && localStream) {
         localVideoRef.current.srcObject = localStream;
         void localVideoRef.current.play().catch(() => {});
@@ -692,46 +833,269 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const flipCamera = async () => {
     if (sharingScreen) return;
     const nextFacing: 'user' | 'environment' = facingMode === 'user' ? 'environment' : 'user';
+    const oldVideoTrack = localStreamRef.current?.getVideoTracks()[0];
+    const oldDeviceId = oldVideoTrack?.getSettings?.().deviceId;
+
+    let videoInputs: MediaDeviceInfo[] = [];
     try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { exact: nextFacing } },
-        audio: false,
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      videoInputs = devices.filter((d) => d.kind === 'videoinput');
+    } catch {}
+
+    // Pick a different camera deviceId when available (needed on Android Chrome & multi-cam laptops)
+    const matchRegex =
+      nextFacing === 'environment'
+        ? /back|rear|environment|camera 0|camera2 0/i
+        : /front|user|selfie|camera 1|camera2 1/i;
+    let targetDevice = videoInputs.find(
+      (d) => d.deviceId !== oldDeviceId && matchRegex.test(d.label)
+    );
+    if (!targetDevice && videoInputs.length > 1) {
+      const idx = videoInputs.findIndex((d) => d.deviceId === oldDeviceId);
+      targetDevice = videoInputs[(idx + 1) % videoInputs.length];
+    }
+
+    // Release the active camera BEFORE requesting the opposite lens (mobile HAL requirement)
+    if (oldVideoTrack) {
+      localStreamRef.current?.removeTrack(oldVideoTrack);
+      outgoingStreamRef.current?.removeTrack(oldVideoTrack);
+      oldVideoTrack.stop();
+    }
+
+    const attempts: MediaTrackConstraints[] = [];
+    if (targetDevice?.deviceId) {
+      attempts.push({
+        deviceId: { exact: targetDevice.deviceId },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
       });
-      const newVideoTrack = newStream.getVideoTracks()[0];
-      if (!newVideoTrack) return;
+    }
+    attempts.push({
+      facingMode: { exact: nextFacing },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    });
+    attempts.push({ facingMode: nextFacing });
 
-      const oldVideoTrack = localStreamRef.current?.getVideoTracks()[0];
-      if (oldVideoTrack) {
-        localStreamRef.current?.removeTrack(oldVideoTrack);
-        outgoingStreamRef.current?.removeTrack(oldVideoTrack);
-        oldVideoTrack.stop();
+    let newStream: MediaStream | null = null;
+    for (const constraint of attempts) {
+      try {
+        newStream = await navigator.mediaDevices.getUserMedia({
+          video: constraint,
+          audio: false,
+        });
+        if (newStream.getVideoTracks()[0]) break;
+      } catch {}
+    }
+
+    if (!newStream || !newStream.getVideoTracks()[0]) {
+      // Restore previous camera so user never ends up with a dead feed
+      try {
+        const restoreConstraint: MediaTrackConstraints | boolean = oldDeviceId
+          ? { deviceId: { exact: oldDeviceId } }
+          : true;
+        newStream = await navigator.mediaDevices.getUserMedia({
+          video: restoreConstraint,
+          audio: false,
+        });
+      } catch {}
+
+      const restoredTrack = newStream?.getVideoTracks()[0];
+      if (restoredTrack) {
+        if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+        if (!outgoingStreamRef.current) outgoingStreamRef.current = new MediaStream();
+        localStreamRef.current.addTrack(restoredTrack);
+        outgoingStreamRef.current.addTrack(restoredTrack);
+        restoredTrack.enabled = videoEnabled;
+        const sender = callRef.current?.peerConnection
+          ?.getSenders()
+          .find((s) => s.track?.kind === 'video');
+        if (sender) await sender.replaceTrack(restoredTrack).catch(() => {});
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = localStreamRef.current;
+          void localVideoRef.current.play().catch(() => {});
+        }
       }
 
-      localStreamRef.current?.addTrack(newVideoTrack);
-      outgoingStreamRef.current?.addTrack(newVideoTrack);
-      newVideoTrack.enabled = videoEnabled;
+      setStreamError('এই ডিভাইসে দ্বিতীয় ক্যামেরা পাওয়া যায়নি বা ব্রাউজার অ্যাক্সেস দেয়নি।');
+      setTimeout(() => setStreamError(''), 3500);
+      return;
+    }
 
-      const sender = callRef.current?.peerConnection
-        ?.getSenders()
-        .find((s) => s.track?.kind === 'video');
-      if (sender) {
-        await sender.replaceTrack(newVideoTrack);
-      }
+    const newVideoTrack = newStream.getVideoTracks()[0];
+    const existingAudio = localStreamRef.current?.getAudioTracks() || [];
+    const refreshedLocal = new MediaStream([newVideoTrack, ...existingAudio]);
+    localStreamRef.current = refreshedLocal;
 
-      if (localVideoRef.current && localStreamRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current;
+    if (!outgoingStreamRef.current) outgoingStreamRef.current = new MediaStream();
+    outgoingStreamRef.current.addTrack(newVideoTrack);
+    newVideoTrack.enabled = videoEnabled;
+
+    const sender = callRef.current?.peerConnection
+      ?.getSenders()
+      .find((s) => s.track?.kind === 'video');
+    if (sender) {
+      await sender.replaceTrack(newVideoTrack).catch(() => {});
+    }
+
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = refreshedLocal;
+      void localVideoRef.current.play().catch(() => {});
+    }
+    setHasRealVideo(true);
+    setFacingMode(nextFacing);
+    void refreshMediaDevices();
+  };
+
+  const toggleFullscreen = async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    setAudioMenuOpen(false);
+    if (!next) setShowFullscreenChat(false);
+    try {
+      if (next && stageContainerRef.current?.requestFullscreen && !document.fullscreenElement) {
+        await stageContainerRef.current.requestFullscreen();
+      } else if (!next && document.fullscreenElement) {
+        await document.exitFullscreen();
       }
-      setFacingMode(nextFacing);
     } catch {
-      // Fallback if device only has a single camera
-      setStreamError('এই ডিভাইসে দ্বিতীয় ক্যামেরা পাওয়া যায়নি।');
-      setTimeout(() => setStreamError(''), 3000);
+      // CSS fixed fullscreen handles iOS/mobile & restricted browsers smoothly
     }
   };
 
+  const switchAudioRoute = useCallback(
+    async (
+      target: 'speaker' | 'bluetooth',
+      explicitOutputId?: string,
+      explicitInputId?: string,
+      silent = false
+    ) => {
+      audioRouteRef.current = target;
+      setAudioRoute(target);
+      setAudioMenuOpen(false);
+      const { outputs: latestOutputs, inputs: latestInputs } = await refreshMediaDevices();
+
+      // 1. Switch audio playback output (Speaker vs Bluetooth / Headphone) where setSinkId is supported
+      const targetOutput = explicitOutputId
+        ? latestOutputs.find((d) => d.deviceId === explicitOutputId)
+        : target === 'bluetooth'
+        ? latestOutputs.find((d) => isBluetoothOrHeadsetLabel(d.label))
+        : latestOutputs.find(
+            (d) =>
+              d.deviceId === 'default' ||
+              /speaker|built-in|realtek|default/i.test(d.label)
+          ) || latestOutputs[0];
+
+      let sinkApplied = false;
+      const videoEl = remoteVideoRef.current as
+        | (HTMLVideoElement & { setSinkId?: (sinkId: string) => Promise<void> })
+        | null;
+      if (videoEl && typeof videoEl.setSinkId === 'function' && targetOutput?.deviceId) {
+        try {
+          await videoEl.setSinkId(targetOutput.deviceId);
+          selectedOutputIdRef.current = targetOutput.deviceId;
+          setSelectedOutputId(targetOutput.deviceId);
+          sinkApplied = true;
+        } catch {}
+      }
+
+      // 2. Switch live WebRTC microphone track (so Bluetooth/headphone mic is used for speaking)
+      const targetMic = explicitInputId
+        ? latestInputs.find((d) => d.deviceId === explicitInputId)
+        : target === 'bluetooth'
+        ? latestInputs.find((d) => isBluetoothOrHeadsetLabel(d.label))
+        : latestInputs.find(
+            (d) => d.deviceId === 'default' || !isBluetoothOrHeadsetLabel(d.label)
+          ) || latestInputs[0];
+
+      let micSwitched = false;
+      if (targetMic?.deviceId || target === 'speaker') {
+        const currentMic = localStreamRef.current?.getAudioTracks()[0];
+        const currentMicId = currentMic?.getSettings?.().deviceId;
+        const needsReacquire =
+          !currentMic ||
+          currentMic.readyState === 'ended' ||
+          (targetMic?.deviceId && targetMic.deviceId !== currentMicId);
+
+        if (needsReacquire) {
+          try {
+            const newAudioStream = await navigator.mediaDevices.getUserMedia({
+              audio: targetMic?.deviceId
+                ? {
+                    deviceId: { exact: targetMic.deviceId },
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                  }
+                : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+              video: false,
+            });
+            const newAudioTrack = newAudioStream.getAudioTracks()[0];
+            if (newAudioTrack) {
+              newAudioTrack.onended = () => {
+                void switchAudioRouteRef.current('speaker');
+              };
+              const oldAudioTrack = localStreamRef.current?.getAudioTracks()[0];
+              if (oldAudioTrack) {
+                oldAudioTrack.onended = null;
+                localStreamRef.current?.removeTrack(oldAudioTrack);
+                outgoingStreamRef.current?.removeTrack(oldAudioTrack);
+                oldAudioTrack.stop();
+              }
+              if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+              if (!outgoingStreamRef.current) outgoingStreamRef.current = new MediaStream();
+              localStreamRef.current.addTrack(newAudioTrack);
+              outgoingStreamRef.current.addTrack(newAudioTrack);
+              newAudioTrack.enabled = audioEnabledRef.current;
+
+              const audioSender = callRef.current?.peerConnection
+                ?.getSenders()
+                .find((s) => s.track?.kind === 'audio');
+              if (audioSender) {
+                await audioSender.replaceTrack(newAudioTrack).catch(() => {});
+              }
+              setHasRealAudio(true);
+              if (targetMic?.deviceId) setSelectedMicId(targetMic.deviceId);
+              micSwitched = true;
+            }
+          } catch {}
+        }
+      }
+
+      if (silent) return;
+
+      const label =
+        target === 'bluetooth'
+          ? targetMic?.label || targetOutput?.label || 'Bluetooth / Earphone'
+          : 'Speaker (Normal)';
+
+      if (target === 'bluetooth') {
+        if (sinkApplied || micSwitched) {
+          setAudioNotice(`🎧 হেডফোন/Bluetooth অডিও ও মাইক চালু হয়েছে: ${label}`);
+        } else {
+          setAudioNotice(
+            '🎧 Bluetooth/Earphone কানেক্ট থাকলে ফোনের OS অটোমেটিক অডিও ও মাইক হেডফোনে নিয়ে নেবে।'
+          );
+        }
+      } else {
+        setAudioNotice(`🔊 স্পিকার মোড চালু হয়েছে (${label})`);
+      }
+      setTimeout(() => setAudioNotice(''), 3500);
+    },
+    [refreshMediaDevices]
+  );
+
+  useEffect(() => {
+    switchAudioRouteRef.current = switchAudioRoute;
+  }, [switchAudioRoute]);
+
   const toggleScreenShare = async () => {
     const call = callRef.current;
-    if (!call) return;
+    if (!call) {
+      setStreamError('অপর প্রান্তের সাথে কল কানেক্ট হওয়ার পর স্ক্রিন শেয়ার কাজ করবে।');
+      setTimeout(() => setStreamError(''), 3500);
+      return;
+    }
     const sender = call.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
     if (sharingScreen) {
       const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
@@ -739,6 +1103,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         if (sender && cameraTrack) await sender.replaceTrack(cameraTrack);
       } catch {
         setStreamError('Could not restore the camera stream.');
+        setTimeout(() => setStreamError(''), 3500);
       }
       screenStreamRef.current?.getTracks().forEach((track) => track.stop());
       screenStreamRef.current = null;
@@ -770,7 +1135,14 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         setSharingScreen(false);
       };
     } catch (error: unknown) {
-      setStreamError(getErrorMessage(error, 'Screen sharing could not be started.'));
+      const name =
+        typeof error === 'object' && error !== null && 'name' in error ? String(error.name) : '';
+      setStreamError(
+        name === 'NotAllowedError'
+          ? 'স্ক্রিন শেয়ার ক্যান্সেল বা অনুমতি দেওয়া হয়নি।'
+          : getErrorMessage(error, 'Screen sharing could not be started.')
+      );
+      setTimeout(() => setStreamError(''), 4000);
     }
   };
 
@@ -882,9 +1254,16 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   }
 
   return (
-    <div className="glass-card rounded-2xl p-3 sm:p-6 border border-white/10">
-      {/* Consultation Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-white/10 mb-4">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[9999] bg-slate-950 flex flex-col overflow-hidden'
+          : 'glass-card rounded-2xl p-3 sm:p-6 border border-white/10'
+      }
+    >
+      {/* Consultation Bar (Hidden in Fullscreen for edge-to-edge video) */}
+      {!isFullscreen && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-white/10 mb-4">
         <div className="flex items-center gap-3 min-w-0">
           <div
             className={`p-2 rounded-xl shrink-0 ${
@@ -954,25 +1333,91 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           )}
         </div>
       </div>
+      )}
 
-      {streamError && (
+      {!isFullscreen && streamError && (
         <div className="p-3 mb-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
           <span>{streamError}</span>
         </div>
       )}
 
+      {!isFullscreen && audioNotice && (
+        <div className="p-3 mb-4 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-xs text-cyan-200 flex items-center gap-2">
+          <Headphones className="w-4 h-4 shrink-0 text-cyan-400" />
+          <span>{audioNotice}</span>
+        </div>
+      )}
+
       {/* Main Video & Chat Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Video Feeds Area */}
-        <div className="lg:col-span-8 flex flex-col gap-3 sm:gap-4">
-          <div className="relative aspect-[3/4] sm:aspect-video min-h-[340px] max-h-[68vh] sm:max-h-none w-full rounded-2xl bg-slate-950 overflow-hidden border border-white/10 flex items-center justify-center">
+      <div className={isFullscreen ? 'flex-1 flex flex-col min-h-0 relative' : 'grid grid-cols-1 lg:grid-cols-12 gap-4'}>
+        {/* Video Feeds Area (Normal & Unified Fullscreen Container) */}
+        <div
+          ref={stageContainerRef}
+          className={
+            isFullscreen
+              ? 'flex-1 w-full h-full bg-slate-950 flex flex-col justify-between overflow-hidden relative'
+              : 'lg:col-span-8 flex flex-col gap-3 sm:gap-4'
+          }
+        >
+          <div
+            className={
+              isFullscreen
+                ? 'relative flex-1 w-full h-full bg-slate-950 overflow-hidden flex items-center justify-center'
+                : 'relative aspect-[3/4] sm:aspect-video min-h-[340px] max-h-[68vh] sm:max-h-none w-full rounded-2xl bg-slate-950 overflow-hidden border border-white/10 flex items-center justify-center'
+            }
+          >
             <video
               ref={remoteVideoRef}
               autoPlay
               playsInline
               className="absolute inset-0 w-full h-full object-cover"
             />
+
+            {/* Top Floating Overlay inside Video Stage (Exit/Enter Fullscreen + Live Info) */}
+            <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="pointer-events-auto w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-lg"
+                title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+
+              {isFullscreen && (
+                <div className="px-3 py-1 rounded-full bg-black/50 border border-white/10 backdrop-blur-md text-center">
+                  <div className="text-xs font-bold text-white leading-tight">{otherPartyName}</div>
+                  <div className="text-[10px] font-mono text-emerald-300">
+                    {connected ? formatDuration(callSeconds) : connectionStatus}
+                  </div>
+                </div>
+              )}
+
+              {isFullscreen ? (
+                <button
+                  type="button"
+                  onClick={() => setShowFullscreenChat((v) => !v)}
+                  className="pointer-events-auto relative w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-lg"
+                  title="Toggle Live Chat"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  {messages.length > 1 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center">
+                      {messages.length - 1}
+                    </span>
+                  )}
+                </button>
+              ) : (
+                <div />
+              )}
+            </div>
+
+            {isFullscreen && (audioNotice || streamError) && (
+              <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-slate-900/90 border border-cyan-500/40 text-[11px] text-cyan-200 shadow-xl backdrop-blur-md max-w-[90vw] text-center">
+                {audioNotice || streamError}
+              </div>
+            )}
 
             {!connected && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950 px-4 text-center">
@@ -1007,7 +1452,11 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             )}
 
             {/* Local Video Picture-in-Picture */}
-            <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 w-24 sm:w-44 aspect-[3/4] sm:aspect-video rounded-xl overflow-hidden border-2 border-emerald-500/60 bg-slate-900 shadow-2xl z-10">
+            <div
+              className={`absolute ${
+                isFullscreen ? 'bottom-24 right-3 sm:bottom-24 sm:right-6 w-28 sm:w-48' : 'bottom-3 right-3 sm:bottom-4 sm:right-4 w-24 sm:w-44'
+              } aspect-[3/4] sm:aspect-video rounded-xl overflow-hidden border-2 border-emerald-500/60 bg-slate-900 shadow-2xl z-20`}
+            >
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -1023,33 +1472,183 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
                   <span>Camera Off</span>
                 </div>
               )}
+              {hasRealVideo && !sharingScreen && (
+                <button
+                  type="button"
+                  onClick={flipCamera}
+                  className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                  title="Switch Front / Back Camera"
+                >
+                  <SwitchCamera className="w-3.5 h-3.5" />
+                </button>
+              )}
               <span className="absolute bottom-1 left-1.5 text-[9px] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded">
                 You
               </span>
             </div>
+
+            {/* Fullscreen Slide-In Chat Drawer */}
+            {isFullscreen && showFullscreenChat && (
+              <div className="absolute top-14 right-3 bottom-24 w-[min(92vw,340px)] z-30 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/15 flex flex-col overflow-hidden shadow-2xl">
+                <div className="p-3 border-b border-white/10 flex items-center justify-between text-xs font-bold text-white">
+                  <span className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-emerald-400" />
+                    Consultation Chat
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowFullscreenChat(false)}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
+                  {messages.map((m) => {
+                    const isMe = m.senderName === currentUser.name && m.senderRole !== 'BOT';
+                    return (
+                      <div key={m.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                        <span className="text-[10px] text-slate-400 mb-0.5">
+                          {m.senderName} • {m.time}
+                        </span>
+                        <div
+                          className={`max-w-[85%] px-3 py-1.5 rounded-2xl text-xs ${
+                            isMe
+                              ? 'bg-emerald-500 text-slate-950 font-medium rounded-br-none'
+                              : m.senderRole === 'BOT'
+                              ? 'bg-white/5 text-slate-400 text-[11px]'
+                              : 'bg-slate-800 text-white rounded-bl-none'
+                          }`}
+                        >
+                          {m.text}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <form onSubmit={handleSendMessage} className="p-2 border-t border-white/10 flex gap-2">
+                  <input
+                    type="text"
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    maxLength={2000}
+                    placeholder={`Message ${isDoctor ? 'patient' : 'doctor'}...`}
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-white text-xs focus:outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="submit"
+                    className="p-2 rounded-xl bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            )}
           </div>
 
-          {/* Call Controls Bar */}
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-2xl bg-slate-950/80 border border-white/10">
-            <button
-              type="button"
-              onClick={toggleAudio}
-              disabled={!hasRealAudio}
-              className={`p-3 rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
-                audioEnabled && hasRealAudio
-                  ? 'bg-white/10 text-white hover:bg-white/20'
-                  : 'bg-red-500/20 text-red-400 border border-red-500/40'
-              }`}
-              title={audioEnabled ? 'Mute Mic' : 'Unmute Mic'}
-            >
-              {audioEnabled && hasRealAudio ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
-            </button>
+          {/* Call Controls Bar (Floating Capsule in Fullscreen, Card Bar in Normal View) */}
+          <div
+            className={
+              isFullscreen
+                ? 'absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 max-w-[96vw] rounded-full bg-slate-900/90 backdrop-blur-xl border border-white/15 shadow-2xl'
+                : 'relative flex flex-wrap items-center justify-center gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-2xl bg-slate-950/80 border border-white/10'
+            }
+          >
+            {/* Speaker / Bluetooth Audio Route Popover Button */}
+            <div className="relative">
+              {audioMenuOpen && (
+                <div className="absolute bottom-14 left-0 sm:left-1/2 sm:-translate-x-1/2 z-40 w-56 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => void switchAudioRoute('speaker')}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      audioRoute === 'speaker'
+                        ? 'bg-white/10 text-white'
+                        : 'text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Volume2 className="w-4 h-4 text-slate-200" />
+                      <span>Speaker</span>
+                    </span>
+                    {audioRoute === 'speaker' && <Check className="w-4 h-4 text-emerald-400" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void switchAudioRoute('bluetooth')}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      audioRoute === 'bluetooth'
+                        ? 'bg-white/10 text-white'
+                        : 'text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Bluetooth className="w-4 h-4 text-cyan-400 shrink-0" />
+                      <span className="truncate">Bluetooth / Earphone</span>
+                    </span>
+                    {audioRoute === 'bluetooth' && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                  </button>
+
+                  {audioDevices.inputs.filter((d) => isBluetoothOrHeadsetLabel(d.label)).length > 0 && (
+                    <div className="pt-1 mt-1 border-t border-white/10">
+                      <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                        Connected Headsets
+                      </div>
+                      {audioDevices.inputs
+                        .filter((d) => isBluetoothOrHeadsetLabel(d.label))
+                        .map((dev) => (
+                          <button
+                            key={dev.deviceId}
+                            type="button"
+                            onClick={() => {
+                              const matchingOut = audioDevices.outputs.find((o) =>
+                                o.label && dev.label && o.label.toLowerCase().includes(dev.label.toLowerCase().slice(0, 8))
+                              );
+                              void switchAudioRoute('bluetooth', matchingOut?.deviceId, dev.deviceId);
+                            }}
+                            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] text-cyan-300 hover:bg-white/5 transition-colors cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2 truncate">
+                              <Headphones className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{dev.label}</span>
+                            </span>
+                            {(selectedMicId === dev.deviceId || selectedOutputId === dev.deviceId) && (
+                              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            )}
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  void refreshMediaDevices();
+                  setAudioMenuOpen((v) => !v);
+                }}
+                className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} transition-all active:scale-95 cursor-pointer ${
+                  audioRoute === 'bluetooth'
+                    ? 'bg-white text-slate-950 shadow-md'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+                title="Switch Speaker / Bluetooth Headphone"
+              >
+                {audioRoute === 'bluetooth' ? (
+                  <Bluetooth className="w-5 h-5" />
+                ) : (
+                  <Volume2 className="w-5 h-5" />
+                )}
+              </button>
+            </div>
 
             <button
               type="button"
               onClick={toggleVideo}
               disabled={!hasRealVideo}
-              className={`p-3 rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
+              className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
                 videoEnabled && hasRealVideo
                   ? 'bg-white/10 text-white hover:bg-white/20'
                   : 'bg-red-500/20 text-red-400 border border-red-500/40'
@@ -1061,42 +1660,76 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
 
             <button
               type="button"
+              onClick={toggleAudio}
+              disabled={!hasRealAudio}
+              className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
+                audioEnabled && hasRealAudio
+                  ? 'bg-white/10 text-white hover:bg-white/20'
+                  : 'bg-red-500/20 text-red-400 border border-red-500/40'
+              }`}
+              title={audioEnabled ? 'Mute Mic' : 'Unmute Mic'}
+            >
+              {audioEnabled && hasRealAudio ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
+            </button>
+
+            <button
+              type="button"
               onClick={flipCamera}
               disabled={!hasRealVideo || sharingScreen}
-              className="p-3 rounded-xl bg-white/10 text-white hover:bg-white/20 disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
+              className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} bg-white/10 text-white hover:bg-white/20 disabled:opacity-40 transition-all active:scale-95 cursor-pointer`}
               title="Switch Front / Back Camera"
             >
               <SwitchCamera className="w-5 h-5" />
             </button>
 
-            {canShareScreen && (
-              <button
-                type="button"
-                onClick={toggleScreenShare}
-                disabled={!connected}
-                className={`p-3 rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
-                  sharingScreen
-                    ? 'bg-cyan-500 text-slate-950'
-                    : 'bg-white/10 text-white hover:bg-white/20'
-                }`}
-                title={sharingScreen ? 'Stop screen sharing' : 'Share screen'}
-              >
-                {sharingScreen ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!canShareScreen) {
+                  setStreamError(
+                    'এই মোবাইল ব্রাউজারে স্ক্রিন শেয়ার সাপোর্ট করে না। ল্যাপটপ বা পিসির Chrome/Edge ব্রাউজার থেকে Doctor ও Patient উভয়েই স্ক্রিন শেয়ার করতে পারবেন।'
+                  );
+                  setTimeout(() => setStreamError(''), 4000);
+                  return;
+                }
+                void toggleScreenShare();
+              }}
+              disabled={canShareScreen && !connected}
+              className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
+                sharingScreen
+                  ? 'bg-cyan-500 text-slate-950'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
+              title={sharingScreen ? 'Stop screen sharing' : 'Share screen'}
+            >
+              {sharingScreen ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} bg-white/10 text-white hover:bg-white/20 transition-all active:scale-95 cursor-pointer`}
+              title={isFullscreen ? 'Exit Full Screen' : 'Full Screen Video'}
+            >
+              {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+            </button>
 
             <button
               type="button"
               onClick={handleEndCall}
-              className="px-4 sm:px-6 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all active:scale-95 cursor-pointer"
+              className={`${
+                isFullscreen ? 'p-3 rounded-full' : 'px-4 sm:px-6 py-3 rounded-xl'
+              } bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all active:scale-95 cursor-pointer`}
+              title="Leave Consultation"
             >
-              <PhoneOff className="w-4 h-4" />
-              <span>Leave</span>
+              <PhoneOff className={isFullscreen ? 'w-5 h-5' : 'w-4 h-4'} />
+              {!isFullscreen && <span>Leave</span>}
             </button>
           </div>
         </div>
 
         {/* Live Consultation Chat Panel */}
+        {!isFullscreen && (
         <div
           ref={chatContainerRef}
           className="lg:col-span-4 flex flex-col h-[340px] lg:h-[520px] rounded-2xl bg-slate-950/70 border border-white/10 overflow-hidden"
@@ -1155,6 +1788,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             </button>
           </form>
         </div>
+        )}
       </div>
     </div>
   );
