@@ -238,7 +238,10 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const audioRouteRef = useRef<'speaker' | 'bluetooth'>('speaker');
   const selectedOutputIdRef = useRef<string>('default');
   const audioEnabledRef = useRef(true);
-  const hadHeadsetRef = useRef(false);
+  const activeBtOutIdRef = useRef<string | null>(null);
+  const activeBtMicIdRef = useRef<string | null>(null);
+  const reportShareInputRef = useRef<HTMLInputElement>(null);
+  const reportShareCleanupRef = useRef<(() => void) | null>(null);
   const switchAudioRouteRef = useRef<
     (target: 'speaker' | 'bluetooth', explicitOutputId?: string, explicitInputId?: string, silent?: boolean) => Promise<void>
   >(async () => {});
@@ -263,6 +266,10 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       label
     );
 
+  const pickBluetoothDevice = (list: MediaDeviceInfo[]) =>
+    list.find((d) => d.deviceId !== 'default' && isBluetoothOrHeadsetLabel(d.label)) ||
+    list.find((d) => isBluetoothOrHeadsetLabel(d.label));
+
   const refreshMediaDevices = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
       return { outputs: [] as MediaDeviceInfo[], inputs: [] as MediaDeviceInfo[] };
@@ -272,10 +279,6 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       const outputs = all.filter((d) => d.kind === 'audiooutput');
       const inputs = all.filter((d) => d.kind === 'audioinput');
       setAudioDevices({ outputs, inputs });
-      const hasBt =
-        inputs.some((d) => isBluetoothOrHeadsetLabel(d.label)) ||
-        outputs.some((d) => isBluetoothOrHeadsetLabel(d.label));
-      hadHeadsetRef.current = hasBt;
       return { outputs, inputs };
     } catch {
       return { outputs: [] as MediaDeviceInfo[], inputs: [] as MediaDeviceInfo[] };
@@ -285,24 +288,42 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   useEffect(() => {
     void refreshMediaDevices();
     if (typeof navigator === 'undefined' || !navigator.mediaDevices) return;
-    const onDeviceChange = () => {
-      void (async () => {
-        const hadBefore = hadHeadsetRef.current;
-        const { outputs, inputs } = await refreshMediaDevices();
-        const btIn = inputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
-        const btOut = outputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
-        const hasNow = Boolean(btIn || btOut);
+    let scoTimer: ReturnType<typeof setTimeout> | null = null;
 
-        // Like native mobile video calls: auto-switch when Bluetooth / earphone connects or disconnects mid-call
-        if (hasNow && !hadBefore && localStreamRef.current) {
+    const reconcileAudioDevices = async () => {
+      const { outputs, inputs } = await refreshMediaDevices();
+      if (!localStreamRef.current) return;
+
+      const btOut = pickBluetoothDevice(outputs);
+      const btIn = pickBluetoothDevice(inputs);
+      const hasHeadset = Boolean(btOut || btIn);
+
+      if (hasHeadset) {
+        const outChanged = Boolean(btOut?.deviceId && btOut.deviceId !== activeBtOutIdRef.current);
+        const micChanged = Boolean(btIn?.deviceId && btIn.deviceId !== activeBtMicIdRef.current);
+        if (audioRouteRef.current !== 'bluetooth' || outChanged || micChanged) {
+          activeBtOutIdRef.current = btOut?.deviceId || activeBtOutIdRef.current;
+          activeBtMicIdRef.current = btIn?.deviceId || activeBtMicIdRef.current;
           await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId);
-        } else if (!hasNow && audioRouteRef.current === 'bluetooth' && localStreamRef.current) {
-          await switchAudioRouteRef.current('speaker');
         }
-      })();
+      } else if (audioRouteRef.current === 'bluetooth') {
+        activeBtOutIdRef.current = null;
+        activeBtMicIdRef.current = null;
+        await switchAudioRouteRef.current('speaker');
+      }
+    };
+
+    const onDeviceChange = () => {
+      void reconcileAudioDevices();
+      // Android Bluetooth switches in 2 stages: A2DP output first, then HFP/SCO mic ~1s later
+      if (scoTimer) clearTimeout(scoTimer);
+      scoTimer = setTimeout(() => {
+        void reconcileAudioDevices();
+      }, 1200);
     };
     navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
     return () => {
+      if (scoTimer) clearTimeout(scoTimer);
       navigator.mediaDevices.removeEventListener?.('devicechange', onDeviceChange);
     };
   }, [refreshMediaDevices]);
@@ -790,6 +811,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         track.stop();
       });
       screenStreamRef.current = null;
+      reportShareCleanupRef.current?.();
+      reportShareCleanupRef.current = null;
       dummyCleanupRef.current?.();
       dummyCleanupRef.current = null;
       localStream?.getTracks().forEach((track) => track.stop());
@@ -979,7 +1002,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       const targetOutput = explicitOutputId
         ? latestOutputs.find((d) => d.deviceId === explicitOutputId)
         : target === 'bluetooth'
-        ? latestOutputs.find((d) => isBluetoothOrHeadsetLabel(d.label))
+        ? pickBluetoothDevice(latestOutputs)
         : latestOutputs.find(
             (d) =>
               d.deviceId === 'default' ||
@@ -995,6 +1018,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           await videoEl.setSinkId(targetOutput.deviceId);
           selectedOutputIdRef.current = targetOutput.deviceId;
           setSelectedOutputId(targetOutput.deviceId);
+          activeBtOutIdRef.current = target === 'bluetooth' ? targetOutput.deviceId : null;
           sinkApplied = true;
         } catch {}
       }
@@ -1003,10 +1027,12 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       const targetMic = explicitInputId
         ? latestInputs.find((d) => d.deviceId === explicitInputId)
         : target === 'bluetooth'
-        ? latestInputs.find((d) => isBluetoothOrHeadsetLabel(d.label))
+        ? pickBluetoothDevice(latestInputs)
         : latestInputs.find(
-            (d) => d.deviceId === 'default' || !isBluetoothOrHeadsetLabel(d.label)
-          ) || latestInputs[0];
+            (d) => d.deviceId !== 'default' && !isBluetoothOrHeadsetLabel(d.label)
+          ) ||
+          latestInputs.find((d) => d.deviceId === 'default' || !isBluetoothOrHeadsetLabel(d.label)) ||
+          latestInputs[0];
 
       let micSwitched = false;
       if (targetMic?.deviceId || target === 'speaker') {
@@ -1033,6 +1059,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             const newAudioTrack = newAudioStream.getAudioTracks()[0];
             if (newAudioTrack) {
               newAudioTrack.onended = () => {
+                activeBtMicIdRef.current = null;
                 void switchAudioRouteRef.current('speaker');
               };
               const oldAudioTrack = localStreamRef.current?.getAudioTracks()[0];
@@ -1055,7 +1082,10 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
                 await audioSender.replaceTrack(newAudioTrack).catch(() => {});
               }
               setHasRealAudio(true);
-              if (targetMic?.deviceId) setSelectedMicId(targetMic.deviceId);
+              if (targetMic?.deviceId) {
+                setSelectedMicId(targetMic.deviceId);
+                activeBtMicIdRef.current = target === 'bluetooth' ? targetMic.deviceId : null;
+              }
               micSwitched = true;
             }
           } catch {}
@@ -1089,6 +1119,94 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     switchAudioRouteRef.current = switchAudioRoute;
   }, [switchAudioRoute]);
 
+  const stopAllScreenSharing = async () => {
+    const call = callRef.current;
+    const sender = call?.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
+    const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
+    try {
+      if (sender && cameraTrack) await sender.replaceTrack(cameraTrack);
+    } catch {
+      setStreamError('Could not restore the camera stream.');
+      setTimeout(() => setStreamError(''), 3500);
+    }
+    screenStreamRef.current?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
+    screenStreamRef.current = null;
+    reportShareCleanupRef.current?.();
+    reportShareCleanupRef.current = null;
+    if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+    setSharingScreen(false);
+  };
+
+  const handleMobileReportShare = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const call = callRef.current;
+    if (!call) {
+      setStreamError('অপর প্রান্তের সাথে কল কানেক্ট হওয়ার পর রিপোর্ট শেয়ার কাজ করবে।');
+      setTimeout(() => setStreamError(''), 3500);
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        reportShareCleanupRef.current?.();
+        const canvas = document.createElement('canvas');
+        canvas.width = 1280;
+        canvas.height = 720;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+
+        const drawFrame = () => {
+          ctx.fillStyle = '#020617';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+          const w = img.width * scale;
+          const h = img.height * scale;
+          const x = (canvas.width - w) / 2;
+          const y = (canvas.height - h) / 2;
+          ctx.drawImage(img, x, y, w, h);
+        };
+        drawFrame();
+        const timer = setInterval(drawFrame, 500);
+        const canvasStream = canvas.captureStream(10);
+        const shareTrack = canvasStream.getVideoTracks()[0];
+        const sender = call.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
+        if (!shareTrack || !sender) {
+          clearInterval(timer);
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        await sender.replaceTrack(shareTrack);
+        screenStreamRef.current = canvasStream;
+        if (localVideoRef.current) localVideoRef.current.srcObject = canvasStream;
+        setSharingScreen(true);
+        setAudioNotice('📄 রিপোর্ট / ছবি লাইভ ভিডিওতে শেয়ার হচ্ছে (বন্ধ করতে বাটনে আবার চাপুন)');
+        setTimeout(() => setAudioNotice(''), 3500);
+
+        reportShareCleanupRef.current = () => {
+          clearInterval(timer);
+          shareTrack.stop();
+          URL.revokeObjectURL(objectUrl);
+        };
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+    img.src = objectUrl;
+  };
+
   const toggleScreenShare = async () => {
     const call = callRef.current;
     if (!call) {
@@ -1096,21 +1214,16 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       setTimeout(() => setStreamError(''), 3500);
       return;
     }
-    const sender = call.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
     if (sharingScreen) {
-      const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
-      try {
-        if (sender && cameraTrack) await sender.replaceTrack(cameraTrack);
-      } catch {
-        setStreamError('Could not restore the camera stream.');
-        setTimeout(() => setStreamError(''), 3500);
-      }
-      screenStreamRef.current?.getTracks().forEach((track) => track.stop());
-      screenStreamRef.current = null;
-      if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
-      setSharingScreen(false);
+      await stopAllScreenSharing();
       return;
     }
+    if (!canShareScreen) {
+      // Mobile browsers block OS getDisplayMedia — let users stream any report/photo cleanly onto the call
+      reportShareInputRef.current?.click();
+      return;
+    }
+    const sender = call.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
     try {
       const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
       if (callRef.current !== call) {
@@ -1124,15 +1237,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       if (localVideoRef.current) localVideoRef.current.srcObject = screenStream;
       setSharingScreen(true);
       screenTrack.onended = () => {
-        const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
-        if (cameraTrack) {
-          void sender
-            .replaceTrack(cameraTrack)
-            .catch(() => setStreamError('Could not restore the camera stream.'));
-        }
-        screenStreamRef.current = null;
-        if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
-        setSharingScreen(false);
+        void stopAllScreenSharing();
       };
     } catch (error: unknown) {
       const name =
@@ -1682,25 +1787,30 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
               <SwitchCamera className="w-5 h-5" />
             </button>
 
+            <input
+              ref={reportShareInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleMobileReportShare}
+            />
+
             <button
               type="button"
-              onClick={() => {
-                if (!canShareScreen) {
-                  setStreamError(
-                    'এই মোবাইল ব্রাউজারে স্ক্রিন শেয়ার সাপোর্ট করে না। ল্যাপটপ বা পিসির Chrome/Edge ব্রাউজার থেকে Doctor ও Patient উভয়েই স্ক্রিন শেয়ার করতে পারবেন।'
-                  );
-                  setTimeout(() => setStreamError(''), 4000);
-                  return;
-                }
-                void toggleScreenShare();
-              }}
-              disabled={canShareScreen && !connected}
+              onClick={() => void toggleScreenShare()}
+              disabled={!connected}
               className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} transition-all active:scale-95 cursor-pointer disabled:opacity-40 ${
                 sharingScreen
                   ? 'bg-cyan-500 text-slate-950'
                   : 'bg-white/10 text-white hover:bg-white/20'
               }`}
-              title={sharingScreen ? 'Stop screen sharing' : 'Share screen'}
+              title={
+                sharingScreen
+                  ? 'Stop sharing'
+                  : canShareScreen
+                  ? 'Share screen'
+                  : 'Share Medical Report / Photo'
+              }
             >
               {sharingScreen ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
             </button>
