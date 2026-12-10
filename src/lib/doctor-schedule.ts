@@ -59,6 +59,23 @@ export function weekDayForDate(date: string): WeekDay | null {
   return WEEK_DAYS[(day + 6) % 7];
 }
 
+export function isDoctorOnLeave(timeSlots?: string | null): boolean {
+  if (!timeSlots) return false;
+  try {
+    const parsed = JSON.parse(timeSlots);
+    return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed._onLeave === true);
+  } catch {
+    return false;
+  }
+}
+
+export function serializeDoctorSchedule(schedule: WeeklySchedule, onLeave = false): string {
+  return JSON.stringify({
+    ...schedule,
+    _onLeave: Boolean(onLeave),
+  });
+}
+
 export function availableDayNames(schedule: WeeklySchedule): WeekDay[] {
   return WEEK_DAYS.filter((day) => schedule[day].length > 0);
 }

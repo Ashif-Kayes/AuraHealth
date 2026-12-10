@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { currentClinicDate, isDoctorOnLeave, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -141,6 +141,12 @@ export async function POST(req: Request) {
     }
     if (appointmentDate < currentClinicDate()) {
       return NextResponse.json({ error: 'Appointments cannot be booked for a past date.' }, { status: 400 });
+    }
+    if (isDoctorOnLeave(doctor.timeSlots)) {
+      return NextResponse.json(
+        { error: 'This doctor has temporarily paused bookings (On Leave). Please choose another date or doctor.' },
+        { status: 400 }
+      );
     }
     const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);
     if (!schedule[appointmentDay].includes(timeSlot.trim())) {

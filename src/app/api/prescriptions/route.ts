@@ -75,7 +75,7 @@ export async function GET(req: Request) {
       include: {
         doctor: {
           include: {
-            user: { select: { name: true, email: true, phone: true } },
+            user: { select: { id: true, name: true, avatar: true } },
           },
         },
         patient: {
@@ -89,7 +89,29 @@ export async function GET(req: Request) {
       orderBy: { createdAt: 'desc' },
     });
 
-    return NextResponse.json({ prescriptions });
+    const doctorUserIds = Array.from(
+      new Set(prescriptions.map((rx) => rx.doctor?.userId).filter((id): id is string => Boolean(id)))
+    );
+    const signatures = doctorUserIds.length
+      ? await prisma.medicalDocument.findMany({
+          where: { userId: { in: doctorUserIds }, category: 'DOCTOR_SIGNATURE' },
+          orderBy: { createdAt: 'desc' },
+          select: { userId: true, fileUrl: true },
+        })
+      : [];
+    const signatureMap = new Map<string, string>();
+    for (const sig of signatures) {
+      if (!signatureMap.has(sig.userId)) {
+        signatureMap.set(sig.userId, sig.fileUrl);
+      }
+    }
+
+    return NextResponse.json({
+      prescriptions: prescriptions.map((rx) => ({
+        ...rx,
+        doctorSignatureUrl: rx.doctor?.userId ? signatureMap.get(rx.doctor.userId) ?? null : null,
+      })),
+    });
   } catch (error: unknown) {
     console.error('Fetch prescriptions error:', error);
     return NextResponse.json({ error: 'Failed to retrieve prescriptions' }, { status: 500 });

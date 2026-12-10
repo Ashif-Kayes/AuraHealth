@@ -37,6 +37,8 @@ export async function GET(req: Request) {
     }
     if (category && category !== 'ALL') {
       where.category = category.toUpperCase();
+    } else {
+      where.category = { not: 'DOCTOR_SIGNATURE' };
     }
 
     const documents = await prisma.medicalDocument.findMany({

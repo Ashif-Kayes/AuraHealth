@@ -338,9 +338,16 @@ function DoctorsContent() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/30">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span>{doc.rating}</span>
+                  <div className="flex flex-col items-end gap-1">
+                    <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/30">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      <span>{doc.rating}</span>
+                    </div>
+                    {doc.isOnLeave && (
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 text-[10px] font-bold border border-rose-500/30">
+                        On Leave
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -371,13 +378,19 @@ function DoctorsContent() {
                   </span>
                 </div>
 
-                <button
-                  onClick={() => openBookingModal(doc)}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-md shadow-emerald-500/20 active:scale-95 cursor-pointer"
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Book Slot</span>
-                </button>
+                {doc.isOnLeave ? (
+                  <span className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white/5 text-slate-400 border border-white/10">
+                    Booking Paused
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => openBookingModal(doc)}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-md shadow-emerald-500/20 active:scale-95 cursor-pointer"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Book Slot</span>
+                  </button>
+                )}
               </div>
             </div>
           ))

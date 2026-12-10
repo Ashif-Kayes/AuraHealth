@@ -30,9 +30,12 @@ export interface DoctorProfileData {
   verificationNotes?: string;
   availableDays: string;
   timeSlots: string;
+  isOnLeave?: boolean;
   user?: {
+    id?: string;
     name: string;
-    email: string;
+    email?: string;
+    phone?: string;
     avatar?: string;
   };
 }
@@ -151,6 +154,7 @@ export interface PrescriptionData {
   advice?: string;
   nextVisitDays?: number;
   createdAt: string;
+  doctorSignatureUrl?: string | null;
   doctor?: DoctorProfileData;
   patient?: {
     name: string;

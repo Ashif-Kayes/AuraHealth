@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { isDoctorOnLeave } from '@/lib/doctor-schedule';
 
 export async function GET(req: Request) {
   try {
@@ -41,20 +42,39 @@ export async function GET(req: Request) {
       ];
     }
 
-    const doctors = await prisma.doctorProfile.findMany({
+    const rawDoctors = await prisma.doctorProfile.findMany({
       where,
-      include: {
+      select: {
+        id: true,
+        userId: true,
+        bmdcRegNum: true,
+        specialization: true,
+        department: true,
+        degrees: true,
+        experienceYears: true,
+        hospital: true,
+        consultationFee: true,
+        rating: true,
+        totalReviews: true,
+        bio: true,
+        verificationStatus: true,
+        availableDays: true,
+        timeSlots: true,
         user: {
           select: {
             id: true,
             name: true,
-            email: true,
             avatar: true,
           },
         },
       },
       orderBy: { rating: 'desc' },
     });
+
+    const doctors = rawDoctors.map((doc) => ({
+      ...doc,
+      isOnLeave: isDoctorOnLeave(doc.timeSlots),
+    }));
 
     return NextResponse.json({ doctors });
   } catch (error: any) {

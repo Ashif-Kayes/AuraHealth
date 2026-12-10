@@ -44,6 +44,12 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     const isDoctor = user.role === 'DOCTOR' && prescription.doctor.userId === user.id;
     if (!isPatient && !isDoctor) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
 
+    const signatureDoc = await prisma.medicalDocument.findFirst({
+      where: { userId: prescription.doctor.userId, category: 'DOCTOR_SIGNATURE' },
+      orderBy: { createdAt: 'desc' },
+      select: { fileUrl: true },
+    });
+
     const pdf = new jsPDF();
     let y = 20;
     const write = (text: string, options: { bold?: boolean; size?: number; color?: [number, number, number] } = {}) => {
@@ -85,6 +91,26 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       write(prescription.advice);
     }
     if (prescription.nextVisitDays) write(`Follow up in ${prescription.nextVisitDays} days.`, { bold: true });
+
+    // Doctor Digital Signature Footer
+    if (signatureDoc?.fileUrl) {
+      try {
+        const format = signatureDoc.fileUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+        pdf.addImage(signatureDoc.fileUrl, format, 142, 241, 46, 16);
+      } catch {
+        // Skip invalid image bytes without breaking PDF generation
+      }
+    }
+    pdf.setDrawColor(203, 213, 225);
+    pdf.line(140, 260, 195, 260);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(prescription.doctor.user.name, 140, 266);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(`Digitally Verified BMDC: ${prescription.doctor.bmdcRegNum}`, 140, 271);
 
     const bytes = new Uint8Array(pdf.output('arraybuffer'));
     return new NextResponse(bytes, {

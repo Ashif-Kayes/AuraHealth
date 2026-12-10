@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { isDoctorOnLeave, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +20,14 @@ export async function GET(req: Request) {
     });
     if (!doctor) return NextResponse.json({ error: 'Doctor not found.' }, { status: 404 });
 
+    if (isDoctorOnLeave(doctor.timeSlots)) {
+      return NextResponse.json({
+        availableSlots: [],
+        consultationFee: doctor.consultationFee,
+        isOnLeave: true,
+      });
+    }
+
     const appointments = await prisma.appointment.findMany({
       where: { doctorId, appointmentDate: date },
       select: { timeSlot: true },
@@ -29,6 +37,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       availableSlots: schedule[day].filter((slot) => !occupiedSlots.has(slot)),
       consultationFee: doctor.consultationFee,
+      isOnLeave: false,
     });
   } catch (error) {
     console.error('Load appointment availability error:', error);

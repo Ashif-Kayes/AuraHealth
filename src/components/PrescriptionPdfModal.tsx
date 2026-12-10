@@ -188,6 +188,14 @@ export default function PrescriptionPdfModal({ prescription, onClose }: Props) {
       }
 
       // Doctor Digital Signature Footer
+      if (prescription.doctorSignatureUrl) {
+        try {
+          const format = prescription.doctorSignatureUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+          doc.addImage(prescription.doctorSignatureUrl, format, 142, 241, 46, 16);
+        } catch {
+          // Skip invalid signature image without blocking PDF download
+        }
+      }
       doc.setDrawColor(203, 213, 225);
       doc.line(140, 260, 195, 260);
       doc.setFont('helvetica', 'bold');
@@ -319,6 +327,20 @@ export default function PrescriptionPdfModal({ prescription, onClose }: Props) {
                 Advice & Follow-Up
               </span>
               <p className="text-xs text-slate-300">{prescription.advice}</p>
+            </div>
+          )}
+
+          {prescription.doctorSignatureUrl && (
+            <div className="pt-3 border-t border-white/10 flex justify-end">
+              <div className="text-right">
+                <img
+                  src={prescription.doctorSignatureUrl}
+                  alt="Doctor Digital Signature"
+                  className="h-12 max-w-[160px] object-contain ml-auto mb-1 rounded bg-white/95 px-2 py-1"
+                />
+                <p className="text-[11px] font-bold text-white">{prescription.doctor?.user?.name || 'Verified Physician'}</p>
+                <p className="text-[10px] text-emerald-400">Digitally Signed • BMDC: {prescription.doctor?.bmdcRegNum}</p>
+              </div>
             </div>
           )}
         </div>
