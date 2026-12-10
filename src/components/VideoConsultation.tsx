@@ -240,10 +240,17 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const audioEnabledRef = useRef(true);
   const activeBtOutIdRef = useRef<string | null>(null);
   const activeBtMicIdRef = useRef<string | null>(null);
+  const lastAudioSnapshotRef = useRef<string>('');
   const reportShareInputRef = useRef<HTMLInputElement>(null);
   const reportShareCleanupRef = useRef<(() => void) | null>(null);
   const switchAudioRouteRef = useRef<
-    (target: 'speaker' | 'bluetooth', explicitOutputId?: string, explicitInputId?: string, silent?: boolean) => Promise<void>
+    (
+      target: 'speaker' | 'bluetooth',
+      explicitOutputId?: string,
+      explicitInputId?: string,
+      silent?: boolean,
+      forceReacquire?: boolean
+    ) => Promise<void>
   >(async () => {});
 
   useEffect(() => {
@@ -286,13 +293,19 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   }, []);
 
   useEffect(() => {
-    void refreshMediaDevices();
+    void refreshMediaDevices().then(({ outputs, inputs }) => {
+      lastAudioSnapshotRef.current = `${inputs.map((i) => `${i.deviceId}:${i.label}`).join('|')}__${outputs.map((o) => `${o.deviceId}:${o.label}`).join('|')}`;
+    });
     if (typeof navigator === 'undefined' || !navigator.mediaDevices) return;
     let scoTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const reconcileAudioDevices = async () => {
+    const reconcileAudioDevices = async (triggeredByHardwareEvent = false) => {
       const { outputs, inputs } = await refreshMediaDevices();
       if (!localStreamRef.current) return;
+
+      const snapshot = `${inputs.map((i) => `${i.deviceId}:${i.label}`).join('|')}__${outputs.map((o) => `${o.deviceId}:${o.label}`).join('|')}`;
+      const snapshotChanged = snapshot !== lastAudioSnapshotRef.current;
+      lastAudioSnapshotRef.current = snapshot;
 
       const btOut = pickBluetoothDevice(outputs);
       const btIn = pickBluetoothDevice(inputs);
@@ -301,24 +314,27 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       if (hasHeadset) {
         const outChanged = Boolean(btOut?.deviceId && btOut.deviceId !== activeBtOutIdRef.current);
         const micChanged = Boolean(btIn?.deviceId && btIn.deviceId !== activeBtMicIdRef.current);
-        if (audioRouteRef.current !== 'bluetooth' || outChanged || micChanged) {
+        if (audioRouteRef.current !== 'bluetooth' || outChanged || micChanged || snapshotChanged) {
           activeBtOutIdRef.current = btOut?.deviceId || activeBtOutIdRef.current;
           activeBtMicIdRef.current = btIn?.deviceId || activeBtMicIdRef.current;
-          await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId);
+          await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, false, true);
         }
       } else if (audioRouteRef.current === 'bluetooth') {
         activeBtOutIdRef.current = null;
         activeBtMicIdRef.current = null;
-        await switchAudioRouteRef.current('speaker');
+        await switchAudioRouteRef.current('speaker', undefined, undefined, false, true);
+      } else if (triggeredByHardwareEvent && snapshotChanged) {
+        // Android Chrome often masks Bluetooth/wired headset labels — re-acquiring audio forces OS SCO routing
+        await switchAudioRouteRef.current('speaker', undefined, undefined, true, true);
       }
     };
 
     const onDeviceChange = () => {
-      void reconcileAudioDevices();
+      void reconcileAudioDevices(true);
       // Android Bluetooth switches in 2 stages: A2DP output first, then HFP/SCO mic ~1s later
       if (scoTimer) clearTimeout(scoTimer);
       scoTimer = setTimeout(() => {
-        void reconcileAudioDevices();
+        void reconcileAudioDevices(true);
       }, 1200);
     };
     navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
@@ -991,7 +1007,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       target: 'speaker' | 'bluetooth',
       explicitOutputId?: string,
       explicitInputId?: string,
-      silent = false
+      silent = false,
+      forceReacquire = false
     ) => {
       audioRouteRef.current = target;
       setAudioRoute(target);
@@ -1035,40 +1052,45 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           latestInputs[0];
 
       let micSwitched = false;
-      if (targetMic?.deviceId || target === 'speaker') {
+      if (targetMic?.deviceId || target === 'speaker' || forceReacquire) {
         const currentMic = localStreamRef.current?.getAudioTracks()[0];
         const currentMicId = currentMic?.getSettings?.().deviceId;
         const needsReacquire =
+          forceReacquire ||
           !currentMic ||
           currentMic.readyState === 'ended' ||
           (targetMic?.deviceId && targetMic.deviceId !== currentMicId);
 
         if (needsReacquire) {
           try {
+            // Release old audio track before requesting fresh one so Android OS re-triggers SCO/headset route
+            const oldAudioTrack = localStreamRef.current?.getAudioTracks()[0];
+            if (oldAudioTrack) {
+              oldAudioTrack.onended = null;
+              localStreamRef.current?.removeTrack(oldAudioTrack);
+              outgoingStreamRef.current?.removeTrack(oldAudioTrack);
+              oldAudioTrack.stop();
+            }
+
+            const useExactMic =
+              targetMic?.deviceId && targetMic.deviceId !== 'default'
+                ? { deviceId: { exact: targetMic.deviceId } }
+                : {};
             const newAudioStream = await navigator.mediaDevices.getUserMedia({
-              audio: targetMic?.deviceId
-                ? {
-                    deviceId: { exact: targetMic.deviceId },
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                  }
-                : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+              audio: {
+                ...useExactMic,
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              },
               video: false,
             });
             const newAudioTrack = newAudioStream.getAudioTracks()[0];
             if (newAudioTrack) {
               newAudioTrack.onended = () => {
                 activeBtMicIdRef.current = null;
-                void switchAudioRouteRef.current('speaker');
+                void switchAudioRouteRef.current('speaker', undefined, undefined, false, true);
               };
-              const oldAudioTrack = localStreamRef.current?.getAudioTracks()[0];
-              if (oldAudioTrack) {
-                oldAudioTrack.onended = null;
-                localStreamRef.current?.removeTrack(oldAudioTrack);
-                outgoingStreamRef.current?.removeTrack(oldAudioTrack);
-                oldAudioTrack.stop();
-              }
               if (!localStreamRef.current) localStreamRef.current = new MediaStream();
               if (!outgoingStreamRef.current) outgoingStreamRef.current = new MediaStream();
               localStreamRef.current.addTrack(newAudioTrack);
@@ -1090,6 +1112,10 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             }
           } catch {}
         }
+      }
+
+      if (videoEl && remoteStreamRef.current) {
+        void videoEl.play().catch(() => {});
       }
 
       if (silent) return;
