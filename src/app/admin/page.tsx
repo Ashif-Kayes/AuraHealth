@@ -160,22 +160,10 @@ export default function AdminPortalPage() {
       </div>
 
       {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs font-semibold text-amber-400 uppercase tracking-wider">
-              Administration & Governance Portal
-            </span>
-            <span className="px-2 py-0.5 text-[10px] rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-              BMDC Registry Control
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            Doctor Verification & System Analytics
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            BMDC রেজিস্ট্রেশন নম্বর যাচাইকরণ, ডাক্তার অ্যাপ্রুভাল ওয়ার্কফ্লো (FR-14) এবং সাপ্তাহিক রোগী/ইনকাম রিপোর্ট (FR-16)।
-          </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Admin Portal</h1>
+          <p className="text-xs text-slate-400 mt-1">BMDC Doctor Verification & Clinic Analytics</p>
         </div>
       </div>
 

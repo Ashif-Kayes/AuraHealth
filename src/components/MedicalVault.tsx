@@ -135,17 +135,14 @@ export default function MedicalVault() {
               <FileText className="w-5 h-5" />
             </div>
             <h2 className="text-xl font-bold text-white light:text-slate-900">
-              Medical Vault & Chronological Timeline
+              Medical Vault
             </h2>
             {activeProfile && (
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                {activeProfile.name} ({activeProfile.relationship})
+                {activeProfile.name}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            প্রেসক্রিপশন ও ল্যাব টেস্ট রিপোর্ট নিরাপদে ক্লাউডে সংরক্ষিত এবং সময়ানুক্রমিক টাইমলাইনে সাজানো।
-          </p>
         </div>
 
         <button

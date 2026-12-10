@@ -28,8 +28,106 @@ function isValidImageInput(value: unknown): value is string {
   );
 }
 
+function isValidImageOrPdfInput(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return (
+    /^data:(image\/[a-z0-9.+-]+|application\/pdf);base64,/i.test(trimmed) ||
+    isHeicImageDataUrl(trimmed) ||
+    /^https?:\/\/\S+$/i.test(trimmed)
+  );
+}
+
+async function normalizeIdentityDoc(
+  doc: { id: string; title: string; fileUrl: string; fileType: string } | null
+): Promise<{ number: string; url: string; fileType: string }> {
+  if (!doc) return { number: '', url: '', fileType: '' };
+  let url = doc.fileUrl || '';
+  let fileType = doc.fileType || '';
+  if (url && isHeicImageDataUrl(url)) {
+    const converted = await normalizeBrowserImageDataUrl(url);
+    if (converted !== url) {
+      url = converted;
+      fileType = 'image/jpeg';
+      await prisma.medicalDocument
+        .update({
+          where: { id: doc.id },
+          data: { fileUrl: converted, fileType: 'image/jpeg', fileSize: converted.length },
+        })
+        .catch(() => {});
+    }
+  }
+  return { number: doc.title === 'National ID' || doc.title === 'Passport' ? '' : doc.title, url, fileType };
+}
+
+async function upsertPrivateIdentityDoc(
+  userId: string,
+  category: 'DOCTOR_NID' | 'DOCTOR_PASSPORT',
+  defaultTitle: string,
+  rawNumber: unknown,
+  rawDocUrl: unknown
+) {
+  const existing = await prisma.medicalDocument.findFirst({
+    where: { userId, category },
+    orderBy: { createdAt: 'desc' },
+  });
+  const nextNumber = typeof rawNumber === 'string' ? rawNumber.trim() : existing?.title || '';
+
+  if (rawDocUrl === '' || rawDocUrl === null) {
+    if (nextNumber) {
+      if (existing) {
+        await prisma.medicalDocument.update({
+          where: { id: existing.id },
+          data: { title: nextNumber, fileUrl: '', fileType: 'text/plain', fileSize: 0 },
+        });
+      } else {
+        await prisma.medicalDocument.create({
+          data: { userId, category, title: nextNumber, fileUrl: '', fileType: 'text/plain', fileSize: 0 },
+        });
+      }
+    } else {
+      await prisma.medicalDocument.deleteMany({ where: { userId, category } });
+    }
+    return;
+  }
+
+  if (rawDocUrl !== undefined) {
+    if (!isValidImageOrPdfInput(rawDocUrl)) {
+      throw new Error(`${defaultTitle} must be a valid image or PDF file.`);
+    }
+    const normalizedUrl = await normalizeBrowserImageDataUrl(rawDocUrl.trim());
+    const mimeMatch = normalizedUrl.match(/^data:([^;]+);base64,/i);
+    const fileType = mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg';
+    const data = {
+      title: nextNumber || defaultTitle,
+      category,
+      fileUrl: normalizedUrl,
+      fileType,
+      fileSize: normalizedUrl.length,
+      notes: `Confidential doctor ${defaultTitle.toLowerCase()} verification document.`,
+    };
+    if (existing) {
+      await prisma.medicalDocument.update({ where: { id: existing.id }, data });
+    } else {
+      await prisma.medicalDocument.create({ data: { userId, ...data } });
+    }
+    return;
+  }
+
+  if (typeof rawNumber === 'string') {
+    if (existing) {
+      await prisma.medicalDocument.update({ where: { id: existing.id }, data: { title: nextNumber || defaultTitle } });
+    } else if (nextNumber) {
+      await prisma.medicalDocument.create({
+        data: { userId, category, title: nextNumber, fileUrl: '', fileType: 'text/plain', fileSize: 0 },
+      });
+    }
+  }
+}
+
 async function buildPrivateDoctorProfileResponse(doctorId: string, userId: string) {
-  const [profile, signatureDoc, appointments, totalPrescriptions] = await Promise.all([
+  const [profile, signatureDoc, nidDoc, passportDoc, appointments, totalPrescriptions] = await Promise.all([
     prisma.doctorProfile.findUnique({
       where: { id: doctorId },
       include: {
@@ -48,6 +146,16 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
       where: { userId, category: 'DOCTOR_SIGNATURE' },
       orderBy: { createdAt: 'desc' },
       select: { fileUrl: true },
+    }),
+    prisma.medicalDocument.findFirst({
+      where: { userId, category: 'DOCTOR_NID' },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, title: true, fileUrl: true, fileType: true },
+    }),
+    prisma.medicalDocument.findFirst({
+      where: { userId, category: 'DOCTOR_PASSPORT' },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, title: true, fileUrl: true, fileType: true },
     }),
     prisma.appointment.findMany({
       where: { doctorId },
@@ -81,6 +189,11 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     }
   }
 
+  const [nidInfo, passportInfo] = await Promise.all([
+    normalizeIdentityDoc(nidDoc),
+    normalizeIdentityDoc(passportDoc),
+  ]);
+
   const confirmedAppointments = appointments.filter((a) => a.status === 'CONFIRMED').length;
   const completedAppointments = appointments.filter((a) => a.status === 'COMPLETED').length;
   const paidAppointments = appointments.filter((a) => a.isPaid && a.status !== 'CANCELLED').length;
@@ -110,6 +223,12 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     isOnLeave: isDoctorOnLeave(profile.timeSlots),
     schedule: parseDoctorSchedule(profile.timeSlots, profile.availableDays),
     signatureUrl: resolvedSignature,
+    nidNumber: nidInfo.number,
+    nidDocUrl: nidInfo.url,
+    nidFileType: nidInfo.fileType,
+    passportNumber: passportInfo.number,
+    passportDocUrl: passportInfo.url,
+    passportFileType: passportInfo.fileType,
     analytics: {
       totalAppointments: appointments.length,
       confirmedAppointments,
@@ -338,6 +457,28 @@ export async function PUT(req: Request) {
       } else {
         return NextResponse.json(
           { error: 'Digital signature must be a valid image file or URL.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (body.nidNumber !== undefined || body.nidDocUrl !== undefined) {
+      try {
+        await upsertPrivateIdentityDoc(user.id, 'DOCTOR_NID', 'National ID', body.nidNumber, body.nidDocUrl);
+      } catch (docErr) {
+        return NextResponse.json(
+          { error: docErr instanceof Error ? docErr.message : 'Invalid NID document.' },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (body.passportNumber !== undefined || body.passportDocUrl !== undefined) {
+      try {
+        await upsertPrivateIdentityDoc(user.id, 'DOCTOR_PASSPORT', 'Passport', body.passportNumber, body.passportDocUrl);
+      } catch (docErr) {
+        return NextResponse.json(
+          { error: docErr instanceof Error ? docErr.message : 'Invalid Passport document.' },
           { status: 400 }
         );
       }

@@ -663,87 +663,68 @@ function PharmacyContent() {
       </div>
 
       {/* Hero Banner */}
-      <div className="p-6 sm:p-8 rounded-3xl glass-card border border-white/10 bg-slate-900/60 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-emerald-500/10 via-cyan-500/10 to-transparent blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+      <div className="p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60 relative overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
           <div>
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                <Truck className="w-3 h-3" />
-                ২৪ ঘণ্টা এক্সপ্রেস হোম ডেলিভারি
-              </span>
-              <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center gap-1">
-                <BadgePercent className="w-3 h-3" />
-                সাশ্রয়ী জেনেরিক বিকল্প (Save up to 25%)
-              </span>
-              <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3" />
-                মডেল ফার্মেসি ও ক্যাশ অন ডেলিভারি
-              </span>
-            </div>
-
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              ফার্মেসি ও ঔষধ হোম ডেলিভারি <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">(E-Pharmacy & Generic Meds)</span>
+              E-Pharmacy & Generic Meds
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1.5 max-w-2xl leading-relaxed">
-              ডাক্তারের ই-প্রেসক্রিপশন থেকে সরাসরি ১-ক্লিকে ঔষধ কার্টে যোগ করে অর্ডার করুন অথবা একই জেনেরিক ফর্মুলেশনের কমদামী বিশ্বস্ত বিকল্প ব্র্যান্ড খুঁজে নিয়ে চিকিৎসা খরচ সাশ্রয় করুন।
+            <p className="text-xs text-slate-400 mt-1">
+              ১-ক্লিকে প্রেসক্রিপশন অর্ডার, জেনেরিক দাম যাচাই ও হোম ডেলিভারি।
             </p>
           </div>
 
           {/* Floating Cart Button */}
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setCartDrawerOpen(true)}
-              className="relative flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-bold hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all"
-            >
-              <ShoppingBag className="w-5 h-5" />
-              <span>কার্ট ({cart.length})</span>
-              {cartSubtotal > 0 && (
-                <span className="px-2 py-0.5 rounded-lg bg-slate-950 text-emerald-400 text-xs font-mono">
-                  ৳{cartSubtotal.toFixed(0)}
-                </span>
-              )}
-            </button>
-          </div>
+          <button
+            onClick={() => setCartDrawerOpen(true)}
+            className="relative flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-bold hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all shrink-0 self-start sm:self-auto"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>Cart ({cart.length})</span>
+            {cartSubtotal > 0 && (
+              <span className="px-2 py-0.5 rounded-lg bg-slate-950 text-emerald-400 text-xs font-mono">
+                ৳{cartSubtotal.toFixed(0)}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 mt-6 pt-6 border-t border-white/10 overflow-x-auto">
+        <div className="flex items-center gap-2 mt-5 pt-4 border-t border-white/10 overflow-x-auto">
           <button
             onClick={() => setActiveTab('rx-order')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
               activeTab === 'rx-order'
-                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                ? 'bg-emerald-500 text-slate-950 shadow-md'
                 : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
             }`}
           >
             <FileText className="w-4 h-4" />
-            <span>১. প্রেসক্রিপশন থেকে সরাসরি অর্ডার (1-Click Rx Order)</span>
+            <span>Rx Order</span>
           </button>
 
           <button
             onClick={() => setActiveTab('generic-comparator')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
               activeTab === 'generic-comparator'
-                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                ? 'bg-emerald-500 text-slate-950 shadow-md'
                 : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
             }`}
           >
             <Sparkles className="w-4 h-4 text-amber-300" />
-            <span>২. জেনেরিক বিকল্প ও দাম যাচাই (Generic Comparator)</span>
+            <span>Generic Compare</span>
           </button>
 
           <button
             onClick={() => setActiveTab('tracking')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
               activeTab === 'tracking'
-                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                ? 'bg-emerald-500 text-slate-950 shadow-md'
                 : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
             }`}
           >
             <Truck className="w-4 h-4" />
-            <span>৩. লাইভ ডেলিভারি ট্র্যাকার ({orders.length})</span>
+            <span>Delivery ({orders.length})</span>
           </button>
         </div>
       </div>

@@ -30,31 +30,110 @@ export async function clearSession() {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-export async function getCurrentUser(): Promise<UserSession | null> {
+export async function getCurrentUser(options?: { omitMedia?: boolean }): Promise<UserSession | null> {
   try {
     const cookieStore = cookies();
     const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     if (!sessionToken) return null;
 
+    if (options?.omitMedia) {
+      const user = await prisma.user.findUnique({
+        where: { id: sessionToken },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          phone: true,
+          doctorProfile: {
+            select: {
+              id: true,
+              userId: true,
+              bmdcRegNum: true,
+              specialization: true,
+              department: true,
+              degrees: true,
+              experienceYears: true,
+              hospital: true,
+              consultationFee: true,
+              rating: true,
+              totalReviews: true,
+              verificationStatus: true,
+              availableDays: true,
+              timeSlots: true,
+            },
+          },
+        },
+      });
+
+      if (!user) return null;
+
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as UserSession['role'],
+        phone: user.phone || undefined,
+        doctorProfile: user.doctorProfile as UserSession['doctorProfile'],
+      };
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: sessionToken },
-      include: {
-        doctorProfile: true,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        phone: true,
+        doctorProfile: {
+          select: {
+            id: true,
+            userId: true,
+            bmdcRegNum: true,
+            specialization: true,
+            department: true,
+            degrees: true,
+            experienceYears: true,
+            hospital: true,
+            consultationFee: true,
+            rating: true,
+            totalReviews: true,
+            bio: true,
+            verificationStatus: true,
+            availableDays: true,
+            timeSlots: true,
+          },
+        },
       },
     });
 
     if (!user) return null;
 
+    const avatarMeta = await prisma.$queryRaw<Array<{ avatar_len: number; http_url: string | null }>>`
+      SELECT COALESCE(LENGTH(avatar), 0)::int AS avatar_len,
+             CASE WHEN avatar ~* '^https?://' THEN avatar ELSE NULL END AS http_url
+      FROM "User"
+      WHERE id = ${sessionToken}
+      LIMIT 1
+    `;
+    const meta = avatarMeta[0];
+    const resolvedAvatar = meta?.http_url
+      ? meta.http_url
+      : meta?.avatar_len > 0
+        ? `/api/avatar/${user.id}?v=${meta.avatar_len}`
+        : undefined;
+
     return {
       id: user.id,
       name: user.name,
       email: user.email,
-      role: user.role as any,
+      role: user.role as UserSession['role'],
       phone: user.phone || undefined,
-      avatar: user.avatar || undefined,
-      doctorProfile: user.doctorProfile as any,
+      avatar: resolvedAvatar,
+      doctorProfile: user.doctorProfile as UserSession['doctorProfile'],
     };
-  } catch (error) {
+  } catch {
     return null;
   }
 }

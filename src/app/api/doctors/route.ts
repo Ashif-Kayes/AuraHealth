@@ -1,9 +1,9 @@
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { isDoctorOnLeave } from '@/lib/doctor-schedule';
-import { isHeicImageDataUrl, normalizeBrowserImageDataUrl } from '@/lib/image-normalize';
 
 export async function GET(req: Request) {
   try {
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     const availability = searchParams.get('availability'); // day of week
 
     // FR-15: Only VERIFIED doctors are available in patient search
-    const where: any = {
+    const where: Prisma.DoctorProfileWhereInput = {
       verificationStatus: 'VERIFIED',
     };
 
@@ -65,36 +65,43 @@ export async function GET(req: Request) {
           select: {
             id: true,
             name: true,
-            avatar: true,
           },
         },
       },
       orderBy: { rating: 'desc' },
     });
 
-    const doctors = await Promise.all(
-      rawDoctors.map(async (doc) => {
-        let avatar = doc.user.avatar;
-        if (avatar && isHeicImageDataUrl(avatar)) {
-          const converted = await normalizeBrowserImageDataUrl(avatar);
-          if (converted !== avatar) {
-            avatar = converted;
-            await prisma.user.update({ where: { id: doc.user.id }, data: { avatar: converted } }).catch(() => {});
-          }
-        }
-        return {
-          ...doc,
-          user: {
-            ...doc.user,
-            avatar,
-          },
-          isOnLeave: isDoctorOnLeave(doc.timeSlots),
-        };
-      })
-    );
+    const userIds = rawDoctors.map((d) => d.user.id);
+    const avatarMeta = userIds.length
+      ? await prisma.$queryRaw<Array<{ id: string; avatar_len: number; http_url: string | null }>>`
+          SELECT id,
+                 COALESCE(LENGTH(avatar), 0)::int AS avatar_len,
+                 CASE WHEN avatar ~* '^https?://' THEN avatar ELSE NULL END AS http_url
+          FROM "User"
+          WHERE id IN (${Prisma.join(userIds)})
+        `
+      : [];
+
+    const avatarMap = new Map<string, string>();
+    for (const row of avatarMeta) {
+      if (row.http_url) {
+        avatarMap.set(row.id, row.http_url);
+      } else if (row.avatar_len > 0) {
+        avatarMap.set(row.id, `/api/avatar/${row.id}?v=${row.avatar_len}`);
+      }
+    }
+
+    const doctors = rawDoctors.map((doc) => ({
+      ...doc,
+      user: {
+        ...doc.user,
+        avatar: avatarMap.get(doc.user.id) || undefined,
+      },
+      isOnLeave: isDoctorOnLeave(doc.timeSlots),
+    }));
 
     return NextResponse.json({ doctors });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Fetch doctors error:', error);
     return NextResponse.json({ error: 'Failed to retrieve doctors list' }, { status: 500 });
   }

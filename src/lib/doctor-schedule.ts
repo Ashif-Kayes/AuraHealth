@@ -102,6 +102,7 @@ export function parseAppointmentSlotDateTime(dateStr: string, timeSlot: string):
 
 export type ConsultationAccessCode =
   | 'LIVE_WINDOW'
+  | 'PENDING_APPROVAL'
   | 'DOCTOR_ON_LEAVE'
   | 'TOO_EARLY'
   | 'EXPIRED'
@@ -152,8 +153,21 @@ export function getConsultationAccessStatus(
       startsAtIso,
       endsAtIso,
       countdownText: '',
-      headline: 'Appointment Cancelled',
-      message: 'এই অ্যাপয়েন্টমেন্টটি বাতিল করা হয়েছে।',
+      headline: 'Appointment Declined / Cancelled',
+      message: 'এই অ্যাপয়েন্টমেন্টটি বাতিল বা ডিক্লাইন করা হয়েছে।',
+    };
+  }
+
+  if (status === 'PENDING') {
+    return {
+      code: 'PENDING_APPROVAL',
+      canJoin: false,
+      doctorOnLeave,
+      startsAtIso,
+      endsAtIso,
+      countdownText: 'Awaiting Confirmation',
+      headline: 'ডাক্তারের কনফার্মেশনের জন্য অপেক্ষমান',
+      message: `আপনার বুকিং রিকোয়েস্ট, প্রোফাইল ও পূর্বের প্রেসক্রিপশন ডাক্তারের কাছে পাঠানো হয়েছে। ডাক্তার দেখে কনফার্ম করলে ${appointmentDate} (${timeSlot})-এ কল চালু হবে।`,
     };
   }
 

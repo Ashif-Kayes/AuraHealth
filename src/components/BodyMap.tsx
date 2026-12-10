@@ -798,15 +798,12 @@ export default function BodyMap() {
             <div className="p-1.5 rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
               <Sparkles className="w-5 h-5 animate-pulse" />
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <span>Pure 3D Interactive Body Map (শারীরিক মানচিত্র)</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 uppercase">
-                360° WebGL
-              </span>
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              3D Body Map
             </h2>
           </div>
-          <p className="text-xs sm:text-sm text-slate-300">
-            শরীরের যে স্থানে সমস্যা, ৩D মডেলে সরাসরি সেই অঙ্গে বা লেবেলে ক্লিক করুন। প্রাথমিক কারণ ও সঠিক ডাক্তার দেখানো হবে।
+          <p className="text-xs text-slate-400">
+            যেকোনো অঙ্গে ক্লিক করে সম্ভাব্য কারণ ও বিশেষজ্ঞ ডাক্তার দেখুন।
           </p>
         </div>
 
@@ -824,7 +821,7 @@ export default function BodyMap() {
       {/* Main 3D Viewport & Diagnostic Panel Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch mt-4">
         {/* LEFT: 3D WEBGL VIEWER WITH PROJECTED TAGS (7 Columns) */}
-        <div className="lg:col-span-7 flex flex-col justify-between p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#071329] via-[#050b18] to-[#040812] border border-cyan-500/30 relative overflow-hidden min-h-[540px] shadow-inner">
+        <div className="keep-dark lg:col-span-7 flex flex-col justify-between p-3.5 sm:p-5 rounded-2xl bg-gradient-to-b from-[#071329] via-[#050b18] to-[#040812] border border-cyan-500/30 relative overflow-hidden min-h-[540px] shadow-inner">
           {/* Top 3D Control Toolbar */}
           <div className="flex items-center justify-between gap-2 z-10 text-xs select-none">
             <div className="flex items-center gap-1.5 bg-slate-900/90 backdrop-blur-md p-1.5 rounded-xl border border-white/10 shadow-lg">

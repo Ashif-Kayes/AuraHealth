@@ -108,6 +108,36 @@ export interface MedicalDocumentData {
   createdAt: string;
 }
 
+export interface AppointmentSubmittedDoc {
+  id: string;
+  title: string;
+  category: 'APPOINTMENT_RX_LINK' | 'APPOINTMENT_ATTACHMENT';
+  fileUrl: string;
+  fileType: string;
+  createdAt: string;
+}
+
+export interface PatientReviewPayload {
+  name: string;
+  email: string;
+  phone?: string | null;
+  avatar?: string | null;
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  bloodGroup?: string | null;
+  weight?: string | null;
+  height?: string | null;
+  allergies?: string | null;
+  chronicConditions?: string | null;
+  currentMedications?: string | null;
+  emergencyNotes?: string | null;
+  address?: string | null;
+  nidNumber?: string | null;
+  nidDocUrl?: string | null;
+  nidFileType?: string | null;
+  priorPrescriptions: PrescriptionData[];
+}
+
 export interface AppointmentData {
   id: string;
   patientId: string;
@@ -116,7 +146,7 @@ export interface AppointmentData {
   doctorId: string;
   appointmentDate: string;
   timeSlot: string;
-  status: 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+  status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
   problemDescription?: string;
   consultationType: 'VIDEO' | 'IN_PERSON';
   consultationFee: number;
@@ -127,9 +157,13 @@ export interface AppointmentData {
     id: string;
     name: string;
     email: string;
+    phone?: string | null;
+    avatar?: string | null;
   };
   doctor?: DoctorProfileData;
   prescription?: PrescriptionData;
+  submittedDocs?: AppointmentSubmittedDoc[];
+  patientReview?: PatientReviewPayload;
 }
 
 export interface PrescriptionMedicine {

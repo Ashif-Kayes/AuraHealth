@@ -374,58 +374,41 @@ export default function DiagnosticsPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-6 sm:p-8 rounded-3xl glass-card border border-teal-500/30 bg-gradient-to-r from-slate-900/95 via-slate-900/90 to-teal-950/40 relative overflow-hidden">
-        <div className="relative z-10 space-y-2 max-w-2xl">
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-teal-500/20 text-teal-400 border border-teal-500/30">
-              Diagnostic Intelligence & Care Grid
-            </span>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-              24/7 Verified Labs Connected
-            </span>
-          </div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl glass-card border border-teal-500/30 bg-slate-900/80">
+        <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            ডায়াগনস্টিক ও ল্যাব রিপোর্ট অ্যানালাইজার
+            Diagnostics & AI Lab Explainer
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            ল্যাব টেকনিশিয়ান রোগীর বাসায় গিয়ে রক্তের স্যাম্পল সংগ্রহ করবে এবং রিপোর্ট স্বয়ংক্রিয়ভাবে মেডিকেল ভল্টে যুক্ত হবে। রোগীরা টেস্টের জটিল মেডিকেল টার্ম সহজে বুঝতে AI রিপোর্ট অনুবাদকের মাধ্যমে বাংলায় সুস্পষ্ট ব্যাখ্যা ও খাবারের পরামর্শ পাবেন।
+          <p className="text-xs text-slate-400">
+            হোম স্যাম্পল কালেকশন বুকিং ও বাংলায় এআই ল্যাব রিপোর্ট ব্যাখ্যা।
           </p>
         </div>
 
-        {/* Quick Hotline Badge */}
-        <div className="shrink-0 flex flex-col gap-2 relative z-10">
-          <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center">
-              <Microscope className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">ল্যাব হেল্পলাইন</span>
-              <span className="text-sm font-bold text-white font-mono">০১৭৮৮-১২৩৪৫৬</span>
-            </div>
-          </div>
+        <div className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2.5 shrink-0">
+          <Microscope className="w-4 h-4 text-teal-400" />
+          <span className="text-xs font-bold text-white font-mono">০১৭৮৮-১২৩৪৫৬</span>
         </div>
       </div>
 
       {/* Primary Navigation Tabs */}
-      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900/80 border border-white/10 backdrop-blur-xl">
+      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900/80 border border-white/10">
         <button
           onClick={() => setActiveTab('ai-explainer')}
-          className={`flex-1 flex items-center justify-center gap-2.5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'ai-explainer'
-              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/20'
+              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white hover:bg-white/5'
           }`}
         >
           <Microscope className="w-4 h-4" />
-          <span>🔬 সহজ বাংলায় AI ল্যাব রিপোর্ট অনুবাদক (Lab Report Explainer)</span>
+          <span>AI Lab Report Explainer</span>
         </button>
 
         <button
           onClick={() => setActiveTab('home-collection')}
-          className={`flex-1 flex items-center justify-center gap-2.5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'home-collection'
-              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/20'
+              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white hover:bg-white/5'
           }`}
         >

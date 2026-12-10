@@ -280,68 +280,51 @@ export default function FollowupTriagePage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 p-6 sm:p-8 rounded-3xl glass-card border border-teal-500/30 bg-gradient-to-r from-slate-900/95 via-slate-900/90 to-cyan-950/40 relative overflow-hidden">
-        <div className="relative z-10 space-y-2 max-w-2xl">
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-teal-500/20 text-teal-400 border border-teal-500/30">
-              Clinical Continuity & AI Triage
-            </span>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-              ৭ দিনের ফ্রি ফলো-আপ অন্তর্ভুক্ত
-            </span>
-          </div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl glass-card border border-teal-500/30 bg-slate-900/80">
+        <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            ডাক্তার ফলো-আপ ও এআই সিম্পটম ট্রায়াজ
+            Follow-up & AI Triage
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            কনসালটেশনের পর পরবর্তী ৭ দিন ডাক্তারের সাথে বিনামূল্যে সরাসরি টেক্সট চ্যাট করুন—ওষুধের ডোজ সমন্বয় বা পার্শ্বপ্রতিক্রিয়ার প্রশ্নের জন্য পুনরায় ফি লাগবে না। কোন বিশেষজ্ঞের কাছে যাওয়া প্রয়োজন তা নিশ্চিত হতে AI ট্রায়াজ সহকারী ব্যবহার করুন।
+          <p className="text-xs text-slate-400">
+            ৭ দিনের ফ্রি ডাক্তার ফলো-আপ চ্যাট ও এআই সিম্পটম চেকার।
           </p>
         </div>
 
-        {/* Quick Triage Badge */}
-        <div className="shrink-0 flex flex-col gap-2 relative z-10">
-          <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center">
-              <MessageSquare className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">ফলো-আপ উইন্ডো</span>
-              <span className="text-sm font-bold text-emerald-400 font-mono">৭ দিন ফ্রি অ্যাক্সেস</span>
-            </div>
-          </div>
+        <div className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2.5 shrink-0">
+          <MessageSquare className="w-4 h-4 text-teal-400" />
+          <span className="text-xs font-bold text-emerald-400">7-Day Free Window</span>
         </div>
       </div>
 
       {/* Primary Navigation Tabs */}
-      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900/80 border border-white/10 backdrop-blur-xl">
+      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900/80 border border-white/10">
         <button
           onClick={() => setActiveTab('followup-chat')}
-          className={`flex-1 flex items-center justify-center gap-2.5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'followup-chat'
-              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/20'
+              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white hover:bg-white/5'
           }`}
         >
           <MessageSquare className="w-4 h-4" />
-          <span>💬 ৭ দিনের ফ্রি ফলো-আপ চ্যাট (Post-Consultation Follow-up)</span>
+          <span>Follow-up Chat</span>
           {threads.length > 0 && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-400 text-slate-950">
-              {threads.length} সেশন
+              {threads.length}
             </span>
           )}
         </button>
 
         <button
           onClick={() => setActiveTab('symptom-triage')}
-          className={`flex-1 flex items-center justify-center gap-2.5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'symptom-triage'
-              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/20'
+              ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md'
               : 'text-slate-400 hover:text-white hover:bg-white/5'
           }`}
         >
           <Bot className="w-4 h-4" />
-          <span>🤖 এআই লক্ষণ যাচাইকারী (AI Medical Triage Assistant)</span>
+          <span>AI Symptom Triage</span>
         </button>
       </div>
 

@@ -29,7 +29,11 @@ export async function GET(req: Request) {
     }
 
     const appointments = await prisma.appointment.findMany({
-      where: { doctorId, appointmentDate: date },
+      where: {
+        doctorId,
+        appointmentDate: date,
+        status: { in: ['PENDING', 'CONFIRMED', 'COMPLETED'] },
+      },
       select: { timeSlot: true },
     });
     const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);

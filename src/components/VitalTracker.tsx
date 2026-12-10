@@ -171,17 +171,14 @@ export default function VitalTracker() {
               <TrendingUp className="w-5 h-5" />
             </div>
             <h2 className="text-xl font-bold text-white light:text-slate-900">
-              Dynamic Vital Analytics
+              Vital Analytics
             </h2>
             {activeProfile && (
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                {activeProfile.name} ({activeProfile.relationship})
+                {activeProfile.name}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Recharts ভিত্তিক ইন্টারেক্টিভ গ্রাফ ও স্বাস্থ্য ট্রেন্ড লাইন (Apple Health Style).
-          </p>
         </div>
 
         <button
@@ -273,7 +270,7 @@ export default function VitalTracker() {
       </div>
 
       {/* Trend Graph Area */}
-      <div className="p-4 rounded-xl bg-slate-950/40 dark:bg-slate-950/60 light:bg-slate-100/80 border border-white/5">
+      <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-white/5">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase text-slate-400">
@@ -292,7 +289,7 @@ export default function VitalTracker() {
             <ResponsiveContainer width="100%" height="100%">
               {activeTab === 'BP' ? (
                 <LineChart data={chartData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
                   <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
                   <YAxis stroke="#64748b" fontSize={11} domain={[60, 180]} />
                   <Tooltip
@@ -330,7 +327,7 @@ export default function VitalTracker() {
                       <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
                   <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
                   <YAxis stroke="#64748b" fontSize={11} />
                   <Tooltip

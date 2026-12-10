@@ -43,6 +43,7 @@ input,
 select,
 textarea {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button:not(:disabled),
@@ -59,7 +60,7 @@ a[href]:active,
   transform: scale(0.97);
 }
 
-/* Glassmorphism custom classes */
+/* Glassmorphism base classes */
 .glass-panel {
   background: rgba(15, 23, 42, 0.75);
   backdrop-filter: blur(16px);
@@ -68,25 +69,241 @@ a[href]:active,
 }
 
 .light .glass-panel {
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(0, 0, 0, 0.08);
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.9);
-  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.05);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.06);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .dark .glass-card {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* ========================================================================= */
+/* LIGHT MODE EXACT-TOKEN ADAPTATION (Never overrides dark:* or hover:*)     */
+/* Dark Mode stays 100% authentic; Light Mode keeps deep crisp contrast.     */
+/* ========================================================================= */
+html.light body {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+html.light .glass-card:not(.keep-dark) {
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 6px 24px -4px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* Unprefixed dark surfaces -> clean light surfaces (never touches dark:* classes) */
+html.light :is(
+  [class~="bg-slate-800"],
+  [class~="bg-slate-800/90"],
+  [class~="bg-slate-850"],
+  [class~="bg-slate-900"],
+  [class~="bg-slate-900/40"],
+  [class~="bg-slate-900/50"],
+  [class~="bg-slate-900/60"],
+  [class~="bg-slate-900/70"],
+  [class~="bg-slate-900/80"],
+  [class~="bg-slate-900/85"],
+  [class~="bg-slate-900/90"],
+  [class~="bg-slate-900/95"],
+  [class~="bg-slate-950"],
+  [class~="bg-slate-950/40"],
+  [class~="bg-slate-950/60"],
+  [class~="bg-slate-950/70"],
+  [class~="bg-slate-950/75"],
+  [class~="bg-slate-950/80"],
+  [class~="bg-slate-950/85"],
+  [class~="bg-slate-950/90"],
+  [class~="bg-[#09152b]"]
+):not(.keep-dark):not(.keep-dark *):not([class*="inset-0"]) {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* Modal overlay backdrop scrims */
+html.light div:not(.keep-dark)[class*="inset-0"]:is(
+  [class~="bg-slate-950/80"],
+  [class~="bg-slate-950/85"],
+  [class~="bg-slate-950/90"],
+  [class~="bg-black/70"],
+  [class~="bg-black/80"]
+) {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+/* Unprefixed translucent white pills/cards -> crisp cool light slate */
+html.light :is(
+  [class~="bg-white/5"],
+  [class~="bg-white/10"],
+  [class~="bg-white/15"],
+  [class~="bg-white/20"],
+  [class~="bg-white/[0.01]"],
+  [class~="bg-white/[0.02]"],
+  [class~="bg-white/[0.03]"]
+):not(.keep-dark):not(.keep-dark *):not(.keep-white):not(.keep-white *) {
+  background-color: #f1f5f9 !important;
+}
+
+/* Unprefixed white borders -> crisp hairline slate borders */
+html.light :is(
+  [class~="border-white/5"],
+  [class~="border-white/10"],
+  [class~="border-white/15"],
+  [class~="border-white/20"]
+):not(.keep-dark):not(.keep-dark *) {
+  border-color: #cbd5e1 !important;
+}
+
+html.light [class~="border-dashed"]:not(.keep-dark) {
+  border-color: #cbd5e1 !important;
+}
+
+/* Unprefixed *-950 gradient alert/hero strips -> soft pastel Light cards */
+html.light :is(
+  [class~="from-red-950/75"],
+  [class~="from-red-950/80"],
+  [class~="from-rose-950/35"],
+  [class~="from-rose-950/40"],
+  [class~="from-rose-950/60"]
+):not(.keep-dark) {
+  background: #fff1f2 !important;
+  background-image: none !important;
+  border-color: #fecdd3 !important;
+}
+
+html.light :is(
+  [class~="from-amber-950/50"],
+  [class~="from-amber-950/60"]
+):not(.keep-dark) {
+  background: #fffbeb !important;
+  background-image: none !important;
+  border-color: #fde68a !important;
+}
+
+html.light :is(
+  [class~="from-emerald-950/60"],
+  [class~="from-emerald-950/80"],
+  [class~="from-teal-950/40"],
+  [class~="from-cyan-950/40"]
+):not(.keep-dark) {
+  background: #ecfdf5 !important;
+  background-image: none !important;
+  border-color: #a7f3d0 !important;
+}
+
+/* High-contrast readable ink on white/light surfaces (excluding solid colored buttons & .keep-dark) */
+html.light [class~="text-white"]:not(.keep-dark):not(.keep-dark *):not(.keep-white):not(.keep-white *):not([class~="bg-red-500"]):not([class~="bg-red-600"]):not([class~="bg-rose-500"]):not([class~="bg-rose-600"]):not([class~="bg-emerald-600"]):not([class~="bg-teal-600"]):not([class~="bg-cyan-600"]):not([class~="bg-blue-600"]):not([class~="from-red-600"]):not([class~="from-rose-600"]):not([class~="bg-[#E2136E]"]) {
+  color: #0f172a !important;
+}
+
+html.light :is([class~="text-slate-100"], [class~="text-slate-200"]):not(.keep-dark):not(.keep-dark *):not(.keep-white):not(.keep-white *) {
+  color: #1e293b !important;
+}
+
+html.light [class~="text-slate-300"]:not(.keep-dark):not(.keep-dark *):not(.keep-white):not(.keep-white *) {
+  color: #334155 !important;
+}
+
+html.light [class~="text-slate-400"]:not(.keep-dark):not(.keep-dark *):not(.keep-white):not(.keep-white *) {
+  color: #475569 !important;
+}
+
+/* Deepen light neon colors so every badge, icon label & status pill pops clearly on white */
+html.light :is([class~="text-emerald-200"], [class~="text-emerald-300"], [class~="text-emerald-400"]):not(.keep-dark):not(.keep-dark *):not(.keep-white) {
+  color: #047857 !important;
+}
+
+html.light :is([class~="text-cyan-100"], [class~="text-cyan-200"], [class~="text-cyan-300"], [class~="text-cyan-400"]):not(.keep-dark):not(.keep-dark *):not(.keep-white) {
+  color: #0e7490 !important;
+}
+
+html.light :is([class~="text-teal-200"], [class~="text-teal-300"], [class~="text-teal-400"]):not(.keep-dark):not(.keep-dark *):not(.keep-white) {
+  color: #0f766e !important;
+}
+
+html.light :is([class~="text-amber-100"], [class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"]):not(.keep-dark):not(.keep-dark *):not(.keep-white) {
+  color: #b45309 !important;
+}
+
+html.light :is([class~="text-rose-100"], [class~="text-rose-200"], [class~="text-rose-300"], [class~="text-rose-400"], [class~="text-red-100"], [class~="text-red-200"], [class~="text-red-400"]):not(.keep-dark):not(.keep-dark *):not(.keep-white) {
+  color: #be123c !important;
+}
+
+html.light :is([class~="text-purple-300"], [class~="text-purple-400"], [class~="text-indigo-400"]):not(.keep-dark):not(.keep-dark *):not(.keep-white) {
+  color: #4338ca !important;
+}
+
+/* Keep solid bright button labels crisp white */
+html.light :is(
+  [class~="bg-red-500"],
+  [class~="bg-red-600"],
+  [class~="bg-rose-500"],
+  [class~="bg-rose-600"],
+  [class~="from-red-600"],
+  [class~="from-rose-600"],
+  [class~="bg-[#E2136E]"],
+  .keep-white
+) :is([class~="text-white"], span),
+html.light :is(
+  [class~="bg-red-500"],
+  [class~="bg-red-600"],
+  [class~="bg-rose-500"],
+  [class~="bg-rose-600"],
+  [class~="from-red-600"],
+  [class~="from-rose-600"],
+  [class~="bg-[#E2136E]"],
+  .keep-white
+)[class~="text-white"] {
+  color: #ffffff !important;
+}
+
+/* Recharts tooltip contrast in Light Mode */
+html.light .recharts-default-tooltip {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #10b981 !important;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12) !important;
+}
+
+/* Light mode form inputs & native select dropdown options */
+html.light input:not([type="checkbox"]):not([type="radio"]):not(.keep-dark),
+html.light select:not(.keep-dark),
+html.light textarea:not(.keep-dark) {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+html.light select:not(.keep-dark) option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Gradient clip text legibility in Light Mode */
+html.light [class~="bg-clip-text"][class~="text-transparent"] {
+  background-image: none !important;
+  -webkit-text-fill-color: #0f766e !important;
+  color: #0f766e !important;
 }
 
 .glass-card-hover:hover {
@@ -114,17 +331,6 @@ a[href]:active,
   background: rgba(16, 185, 129, 0.6);
 }
 
-/* Zero-delay tactile tap responsiveness across desktop & mobile */
-a,
-button,
-[role='button'],
-input,
-select,
-textarea {
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
 /* ========================================================================= */
 /* OFFICIAL PHYSICAL MEDICAL ID CARD PRINT STYLES */
 /* ========================================================================= */
@@ -139,7 +345,7 @@ textarea {
     size: A4 portrait;
     margin: 8mm;
   }
-  
+
   html, body {
     background: #ffffff !important;
     color: #000000 !important;
@@ -179,4 +385,3 @@ textarea {
     print-color-adjust: exact !important;
   }
 }
-

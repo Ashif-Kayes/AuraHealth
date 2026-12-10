@@ -8,7 +8,7 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 export async function GET(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -38,7 +38,16 @@ export async function GET(req: Request) {
     if (category && category !== 'ALL') {
       where.category = category.toUpperCase();
     } else {
-      where.category = { not: 'DOCTOR_SIGNATURE' };
+      where.category = {
+        notIn: [
+          'DOCTOR_SIGNATURE',
+          'DOCTOR_NID',
+          'DOCTOR_PASSPORT',
+          'PATIENT_NID',
+          'APPOINTMENT_ATTACHMENT',
+          'APPOINTMENT_RX_LINK',
+        ],
+      };
     }
 
     const documents = await prisma.medicalDocument.findMany({
@@ -55,7 +64,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

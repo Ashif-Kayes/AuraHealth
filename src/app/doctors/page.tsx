@@ -12,9 +12,11 @@ import {
   Building,
   ShieldCheck,
   AlertCircle,
+  FileText,
+  Upload,
   X,
 } from 'lucide-react';
-import { DoctorProfileData, FamilyMemberData } from '@/lib/types';
+import { DoctorProfileData, FamilyMemberData, PrescriptionData } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
 import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
@@ -43,6 +45,11 @@ function DoctorsContent() {
   const [bookingError, setBookingError] = useState('');
   const [bookingSuccess, setBookingSuccess] = useState('');
   const [bookingLoading, setBookingLoading] = useState(false);
+
+  // Prior Prescriptions & Uploaded Attachments for Doctor Review
+  const [patientPrescriptions, setPatientPrescriptions] = useState<PrescriptionData[]>([]);
+  const [selectedRxIds, setSelectedRxIds] = useState<string[]>([]);
+  const [uploadedRxFiles, setUploadedRxFiles] = useState<Array<{ title: string; fileUrl: string; fileType: string }>>([]);
 
   const fetchDoctors = async () => {
     try {
@@ -148,6 +155,41 @@ function DoctorsContent() {
     setSelectedSlot(day ? parseDoctorSchedule(doc.timeSlots, doc.availableDays)[day][0] || '' : '');
     setBookingError('');
     setBookingSuccess('');
+    setSelectedRxIds([]);
+    setUploadedRxFiles([]);
+
+    fetch('/api/prescriptions', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.prescriptions) {
+          setPatientPrescriptions(data.prescriptions);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleUploadOldRx = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    files.slice(0, 4).forEach((file) => {
+      const isImg =
+        file.type.startsWith('image/') ||
+        /\.(png|jpe?g|webp|gif|bmp|svg|heic|heif|avif)$/i.test(file.name);
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      if (!isImg && !isPdf) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setUploadedRxFiles((prev) => [
+            ...prev.slice(0, 5),
+            { title: file.name, fileUrl: reader.result as string, fileType: file.type || 'image/jpeg' },
+          ]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = '';
   };
 
   const handleBookAppointment = async (e: React.FormEvent) => {
@@ -168,22 +210,28 @@ function DoctorsContent() {
           problemDescription,
           consultationType: 'VIDEO',
           familyMemberId: selectedFamilyMemberId || null,
+          submittedPrescriptionIds: selectedRxIds,
+          submittedAttachments: uploadedRxFiles,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setBookingError(data.error || 'Failed to book appointment slot.');
+        setBookingError(data.error || 'Failed to send appointment request.');
         return;
       }
 
-      setBookingSuccess('Appointment confirmed! Meeting room generated.');
+      setBookingSuccess('Request sent! Doctor will review your profile & prior prescriptions and confirm.');
+      try {
+        sessionStorage.removeItem(`aura_cached_appointments_${selectedFamilyMemberId || 'SELF'}`);
+      } catch {}
+      window.dispatchEvent(new Event('aura_appointments_updated'));
       setTimeout(() => {
         setBookingDoc(null);
         setBookingSuccess('');
-      }, 1500);
+      }, 900);
     } catch (err: unknown) {
-      setBookingError(err instanceof Error ? err.message : 'Error booking appointment');
+      setBookingError(err instanceof Error ? err.message : 'Error sending appointment request');
     } finally {
       setBookingLoading(false);
     }
@@ -215,22 +263,10 @@ function DoctorsContent() {
       </div>
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs font-semibold text-cyan-400 uppercase tracking-wider">
-              Smart Telemedicine Engine
-            </span>
-            <span className="px-2 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30">
-              Verified Doctors
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            Find Verified BMDC Medical Specialists
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            ফিল্টার করে বিশেষজ্ঞ ডাক্তার নির্বাচন করুন এবং রিয়েল-টাইমে ডাবল-বুকিং মুক্ত স্লট কনফার্ম করুন।
-          </p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Find Doctors</h1>
+          <p className="text-xs text-slate-400 mt-1">Book BMDC verified specialists with real-time slots.</p>
         </div>
       </div>
 
@@ -519,6 +555,78 @@ function DoctorsContent() {
                 />
               </div>
 
+              {/* Prior Prescriptions & Old Reports Submission */}
+              <div className="space-y-2 p-3 rounded-xl bg-white/[0.03] border border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-300">
+                    Prior Prescriptions / Old Rx (Optional)
+                  </span>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-[11px] font-semibold cursor-pointer">
+                    <Upload className="w-3 h-3" />
+                    <span>Upload File</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,application/pdf,.heic,.heif"
+                      className="hidden"
+                      onChange={handleUploadOldRx}
+                    />
+                  </label>
+                </div>
+
+                {patientPrescriptions.length > 0 && (
+                  <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
+                    {patientPrescriptions.map((rx) => {
+                      const checked = selectedRxIds.includes(rx.id);
+                      return (
+                        <label
+                          key={rx.id}
+                          className="flex items-center gap-2 p-2 rounded-lg bg-white/5 border border-white/5 text-[11px] text-slate-300 cursor-pointer hover:bg-white/10"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedRxIds((prev) =>
+                                checked ? prev.filter((id) => id !== rx.id) : [...prev, rx.id]
+                              )
+                            }
+                            className="accent-emerald-500"
+                          />
+                          <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span className="truncate font-semibold">{rx.diagnosis}</span>
+                          <span className="text-slate-500 ml-auto shrink-0">
+                            {new Date(rx.createdAt).toLocaleDateString()}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {uploadedRxFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {uploadedRxFiles.map((file, idx) => (
+                      <span
+                        key={`${file.title}-${idx}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] font-medium"
+                      >
+                        <span className="truncate max-w-[140px]">{file.title}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUploadedRxFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="hover:text-rose-400 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="p-3 rounded-xl bg-slate-950/60 border border-white/5 flex items-center justify-between text-xs">
                 <span className="text-slate-400">Consultation Fee</span>
                 <span className="font-bold text-emerald-400 text-sm">
@@ -539,7 +647,7 @@ function DoctorsContent() {
                   disabled={bookingLoading || availabilityLoading || !selectedSlot || bookingSlots.length === 0}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
                 >
-                  {bookingLoading ? 'Reserving...' : 'Confirm Reservation'}
+                  {bookingLoading ? 'Sending Request...' : 'Send Booking Request'}
                 </button>
               </div>
             </form>

@@ -297,44 +297,31 @@ export default function HospitalBedRadarPage() {
         </div>
       </div>
 
-      {/* Main Header Banner with Live Pulse */}
-      <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-slate-900/95 via-rose-950/40 to-slate-900/95 border border-rose-500/40 shadow-2xl backdrop-blur-xl">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="relative flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-              </span>
-              <span className="text-[11px] font-black uppercase tracking-wider text-rose-400 bg-rose-500/10 px-2.5 py-0.5 rounded-full border border-rose-500/20">
-                Live Hospital Bed & ICU Radar
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-xs font-bold">
-                <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span>{locationName}</span>
-              </span>
-            </div>
-
+      {/* Main Header Banner */}
+      <div className="rounded-3xl p-5 sm:p-6 bg-slate-900/80 border border-rose-500/35 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              লাইভ হসপিটাল বেড ও আইসিইউ ফাইন্ডার
+              Live Hospital Beds & ICU
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-              জরুরি মুহূর্তে অ্যাম্বুলেন্সে থাকা অবস্থাতেই নিকটস্থ হাসপাতালগুলোর আইসিইউ (ICU), সিসিইউ (CCU), এনআইসিইউ ও ভেন্টিলেটর স্ট্যাটাস লাইভ ট্র্যাক করুন এবং প্রি-অ্যারাইভাল বেড হোল্ড নিশ্চিত করুন।
-            </p>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-xs font-bold">
+              <MapPin className="w-3 h-3 text-cyan-400 shrink-0" />
+              <span>{locationName}</span>
+            </span>
           </div>
-
-          {/* Quick SOS Shortcut */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-            <Link
-              href="/emergency"
-              prefetch={true}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm shadow-xl shadow-red-600/30 transition-all active:scale-95 cursor-pointer"
-            >
-              <Radio className="w-4 h-4 animate-pulse" />
-              <span>জরুরি SOS ব্রডকাস্ট</span>
-            </Link>
-          </div>
+          <p className="text-xs text-slate-400">
+            নিকটস্থ হাসপাতালের ICU, CCU, ভেন্টিলেটর ও বেড রিজার্ভেশন।
+          </p>
         </div>
+
+        <Link
+          href="/emergency"
+          prefetch={true}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white font-bold text-xs shadow-lg cursor-pointer shrink-0"
+        >
+          <Radio className="w-4 h-4 animate-pulse" />
+          <span>Emergency SOS</span>
+        </Link>
       </div>
 
       {/* ACTIVE BED HOLD NOTIFICATION BANNER (When User Holds a Bed) */}

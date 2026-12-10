@@ -129,7 +129,7 @@ export default function PublicMedicalIdPage() {
   const { patient, card } = data;
 
   return (
-    <div className="min-h-screen bg-[#070e1b] text-slate-100 antialiased pb-16 selection:bg-rose-500 selection:text-white">
+    <div className="keep-dark min-h-screen bg-[#070e1b] text-slate-100 antialiased pb-16 selection:bg-rose-500 selection:text-white">
       {/* Top Emergency Red Banner */}
       <div className="sticky top-0 z-50 bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 text-white px-4 py-3 shadow-lg flex items-center justify-between">
         <div className="flex items-center gap-2.5">

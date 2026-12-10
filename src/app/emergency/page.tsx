@@ -469,49 +469,31 @@ export default function EmergencyCarePage() {
         <BackButton label="Back to Dashboard" href="/dashboard" />
       </div>
 
-      {/* Emergency Beacon Header */}
-      <div className="relative overflow-hidden p-6 sm:p-8 rounded-3xl glass-card border border-rose-500/30 bg-gradient-to-r from-rose-950/40 via-slate-900/80 to-slate-900/90 shadow-2xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="flex h-3 w-3 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-              </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-rose-400">
-                AuraHealth 24/7 Rapid Emergency Care Grid
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2.5">
-              <span>Emergency & SOS Care (জরুরি সহায়তা ও ব্লাড ব্যাংক)</span>
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
-              জরুরি মুহূর্তে ১-ক্লিকে লোকেশনসহ এসওএস অ্যালার্ট প্রেরণ, সরকারি ও প্রাতিষ্ঠানিক ব্লাড ব্যাংকে যোগাযোগ এবং জাতীয় জরুরি সেবা ৯৯৯ / ১৬২৬৩-তে তাৎক্ষণিক সংযোগ।
-            </p>
-
-            <div className="flex items-center gap-2 mt-3 text-xs text-rose-300/90 bg-rose-500/10 border border-rose-500/20 px-3 py-1.5 rounded-xl w-fit">
+      {/* Emergency Header */}
+      <div className="p-5 sm:p-6 rounded-3xl glass-card border border-rose-500/30 bg-gradient-to-r from-rose-950/35 via-slate-900/80 to-slate-900/90">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Emergency SOS & Blood Bank</h1>
+            <div className="flex items-center gap-2 text-xs text-rose-300/90 bg-rose-500/10 border border-rose-500/20 px-3 py-1 rounded-xl w-fit">
               <MapPin className="w-3.5 h-3.5 shrink-0 text-rose-400" />
               <span>{locationAddress}</span>
             </div>
           </div>
 
-          {/* Quick Direct National Callers */}
-          <div className="flex flex-wrap sm:flex-col gap-2 shrink-0">
+          <div className="flex flex-wrap gap-2 shrink-0">
             <a
               href="tel:999"
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30 transition-all active:scale-95"
-              title="জাতীয় জরুরি অ্যাম্বুলেন্স, পুলিশ ও ফায়ার সার্ভিস (টোল-ফ্রি)"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-lg"
             >
               <Ambulance className="w-4 h-4" />
-              <span>কল ৯৯৯ (জাতীয় অ্যাম্বুলেন্স)</span>
+              <span>Call 999</span>
             </a>
             <a
               href="tel:16263"
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all"
-              title="স্বাস্থ্য বাতায়ন - সরকারি ২৪/৭ মেডিকেল পরামর্শ (টোল-ফ্রি)"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15"
             >
               <PhoneCall className="w-3.5 h-3.5 text-cyan-400" />
-              <span>১৬২৬৩ (স্বাস্থ্য বাতায়ন)</span>
+              <span>16263</span>
             </a>
           </div>
         </div>

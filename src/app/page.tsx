@@ -70,7 +70,7 @@ export default function HomePage() {
   ];
 
   return (
-    <div className="relative min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#071733] text-slate-100 selection:bg-cyan-500 selection:text-slate-950">
+    <div className="keep-dark relative min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#071733] text-slate-100 selection:bg-cyan-500 selection:text-slate-950">
       
       {/* ======================================================== */}
       {/* PURE MEDICAL BACKGROUND (High-Tech Smart Hospital Room)  */}
@@ -108,22 +108,19 @@ export default function HomePage() {
                 <span className="text-sm sm:text-base md:text-lg font-extrabold text-white tracking-wide">AuraHealth</span>
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping inline-block" />
               </div>
-              <span className="text-[11px] sm:text-xs md:text-sm text-cyan-300 font-semibold tracking-wide block">
-                Personal Health Intelligence Suite
+              <span className="text-[11px] sm:text-xs text-cyan-300 font-semibold tracking-wide block">
+                Digital Health & Telemedicine
               </span>
             </div>
           </div>
 
-          {/* Aesthetic Main Headlines with Clear, Prominent Typography */}
-          <div className="space-y-3 sm:space-y-4 px-2">
-            <h1 className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-tight text-white leading-tight">
+          {/* Aesthetic Main Headlines */}
+          <div className="space-y-3 px-2">
+            <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight text-white leading-tight">
               Aura<span className="bg-gradient-to-r from-cyan-400 via-teal-300 to-emerald-400 bg-clip-text text-transparent">Health</span>
             </h1>
-            <p className="text-lg sm:text-2xl lg:text-3xl text-cyan-200 font-bold tracking-wide">
-              সুস্থ জীবনের প্রত্যয়ে — আধুনিক চিকিৎসাবিজ্ঞান ও প্রযুক্তি।
-            </p>
-            <p className="max-w-2xl mx-auto text-sm sm:text-base lg:text-lg text-slate-200 font-normal leading-relaxed">
-              An aesthetic digital health sanctuary uniting certified BMDC telemedicine, interactive anatomical symptom triage, dynamic vitals tracking, and encrypted e-prescriptions in one peaceful interface.
+            <p className="text-base sm:text-xl text-cyan-200 font-semibold">
+              BMDC Telemedicine, Vitals & E-Prescriptions in one place.
             </p>
           </div>
 
@@ -194,46 +191,27 @@ export default function HomePage() {
                         {item.badge}
                       </span>
                     </div>
-                    <h3 className="text-sm sm:text-base md:text-lg font-bold text-white mb-0.5 sm:mb-1">{item.title}</h3>
-                    <p className="text-xs sm:text-sm text-cyan-200/90 font-medium mb-1">{item.bengali}</p>
-                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{item.desc}</p>
+                    <h3 className="text-sm sm:text-base font-bold text-white mb-0.5">{item.title}</h3>
+                    <p className="text-xs text-slate-300 leading-snug">{item.bengali}</p>
                   </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Medical Trust Assurance */}
-          <div className="inline-flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs sm:text-sm md:text-base text-slate-300 font-medium pt-2 sm:pt-3 px-2">
-            <span className="flex items-center gap-1.5 sm:gap-2 text-cyan-300 font-semibold">
-              <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400 shrink-0" />
-              BMDC Verified Standards
-            </span>
-            <span className="text-slate-600 hidden sm:inline">•</span>
-            <span className="flex items-center gap-1.5 sm:gap-2 text-emerald-300 font-semibold">
-              <Activity className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
-              Live Health Synchronization
-            </span>
-          </div>
-
         </div>
       </main>
 
-      {/* ======================================================== */}
-      {/* MINIMAL CLEAN MEDICAL FOOTER                             */}
-      {/* ======================================================== */}
-      <footer className="w-full border-t border-cyan-500/20 py-4 sm:py-5 px-4 bg-[#051124]/95 backdrop-blur-md text-center z-10">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-xs sm:text-sm text-slate-300">
+      {/* Clean Minimal Footer */}
+      <footer className="w-full border-t border-cyan-500/20 py-3.5 px-4 bg-[#051124]/95 backdrop-blur-md text-center z-10">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
           <div className="flex items-center justify-center gap-2">
-            <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-md overflow-hidden bg-white p-0.5 shadow-sm shrink-0">
+            <div className="w-5 h-5 rounded-md overflow-hidden bg-white p-0.5 shrink-0">
               <img src="/images/medical-logo-stethoscope.jpg" alt="Logo" className="w-full h-full object-contain" />
             </div>
-            <span className="font-bold text-white text-xs sm:text-sm">AuraHealth</span>
-            <span className="text-slate-400 hidden sm:inline">• Medical Intelligence & Telemedicine</span>
+            <span className="font-bold text-white">AuraHealth</span>
           </div>
-          <div className="text-[11px] sm:text-xs text-slate-400 text-center">
-            Certified BMDC Guideline Compliant • 256-bit Encrypted Medical Suite
-          </div>
+          <div>BMDC Verified Telemedicine Suite</div>
         </div>
       </footer>
 

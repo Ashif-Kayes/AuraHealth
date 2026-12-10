@@ -234,17 +234,14 @@ export default function PillBox() {
               <Pill className="w-5 h-5" />
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white light:text-slate-900">
-              Medication Pill-Box Routine (দৈনন্দিন ঔষধের সময়সূচী)
+              Medication Routine
             </h2>
             {activeProfile && (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                {activeProfile.name} ({activeProfile.relationship})
+                {activeProfile.name}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            কালার-কোডেড কার্ড UI ও সময়মতো ঔষধ খাওয়ার অ্যালার্ট সিস্টেম (Module C).
-          </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -371,61 +368,22 @@ export default function PillBox() {
           })}
         </div>
       ) : (
-        /* Explanatory Empty State & Starter for New Patients */
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/50 border border-white/10 space-y-6">
-          <div className="flex items-start gap-4">
-            <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
-              <HeartPulse className="w-6 h-6" />
+        /* Compact Empty State & Quick Starter */
+        <div className="p-5 sm:p-6 rounded-3xl bg-slate-900/50 border border-white/10 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
+              <HeartPulse className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-500/20">
-                New Patient Guide • নতুন পেশেন্ট গাইড
-              </span>
-              <h3 className="text-lg font-bold text-white mt-1">
-                আপনার পিল-বক্সে এখনো কোনো ঔষধের রুটিন যুক্ত করা নেই
-              </h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-                একজন নতুন রোগী হিসেবে আপনার জন্য এই পিল-বক্স ফিচারটি ২টি উপায়ে অত্যন্ত কার্যকরভাবে কাজ করে:
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Pathway 1 */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-bold">
-                  ১
-                </span>
-                <h4 className="text-xs font-bold text-white">
-                  প্রাত্যহিক নিজস্ব ঔষধ বা ভিটামিন (Self Daily Routine)
-                </h4>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                ডাক্তারের পরামর্শ ছাড়া বা আগে থেকেই যদি আপনি প্রতিদিন কোনো মাল্টিভিটামিন (Vitamin C/D), ক্যালসিয়াম, ওমেগা-৩ কিংবা ডায়াবেটিস বা প্রেশারের ঔষধ খেয়ে থাকেন, তবে উপরের <strong>&ldquo;+ Add Schedule&rdquo;</strong> বাটনে ক্লিক করে এখনই নিজের ঔষধের নাম ও সময় সেট করে অ্যালার্ট পেতে পারেন।
-              </p>
-            </div>
-
-            {/* Pathway 2 */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/5 space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-xs font-bold">
-                  ২
-                </span>
-                <h4 className="text-xs font-bold text-white">
-                  ডাক্তার দেখানোর পর (Post-Doctor Consultation)
-                </h4>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                যখন আপনি AuraHealth-এর কোনো ডাক্তারের কাছে অ্যাপয়েন্টমেন্ট নিয়ে ভিডিও কলে কথা বলবেন, ডাক্তার কনসালটেশন শেষে আপনার জন্য একটি ডিজিটাল <strong>ই-প্রেসক্রিপশন</strong> দেবেন। প্রেসক্রিপশন থেকে ১-ক্লিকেই সকল ঔষধ আপনার পিল-বক্সে স্বয়ংক্রিয়ভাবে কার্ড আকারে যুক্ত হয়ে যাবে।
-              </p>
+              <h3 className="text-base font-bold text-white">No Medications Added Yet</h3>
+              <p className="text-xs text-slate-400">Add a daily dose above or try a quick sample below.</p>
             </div>
           </div>
 
           {/* Quick Starter Presets */}
           <div className="pt-2 border-t border-white/5">
-            <span className="text-[11px] font-bold text-slate-300 block mb-3">
-              ⚡ দ্রুত নমুনা ঔষধ যোগ করে ফিচারটি টেস্ট করুন (১-ক্লিক ট্রায়াল):
+            <span className="text-[11px] font-bold text-slate-300 block mb-2.5">
+              Quick Sample Presets
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button

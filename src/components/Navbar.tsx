@@ -29,6 +29,7 @@ import {
   Users,
   ChevronDown,
   Check,
+  BellRing,
 } from 'lucide-react';
 import { ActiveFamilyProfile, FamilyMemberData, UserSession } from '@/lib/types';
 import DigitalMedicalIdModal from '@/components/DigitalMedicalIdModal';
@@ -54,6 +55,11 @@ export default function Navbar() {
   const [optimisticPath, setOptimisticPath] = useState<string | null>(null);
   const [isNavigating, setIsNavigating] = useState(false);
   const [showMedicalIdModal, setShowMedicalIdModal] = useState(false);
+  const [requestCounts, setRequestCounts] = useState<{ pending: number; accepted: number; total: number }>({
+    pending: 0,
+    accepted: 0,
+    total: 0,
+  });
 
   // Sync optimistic path and reset navigation progress when path changes
   useEffect(() => {
@@ -99,6 +105,30 @@ export default function Navbar() {
       .catch(() => {});
   };
 
+  const lastReqFetchRef = React.useRef<number>(0);
+
+  const refreshPatientRequests = (force = false) => {
+    const nowMs = Date.now();
+    if (!force && nowMs - lastReqFetchRef.current < 20000) return;
+    lastReqFetchRef.current = nowMs;
+    fetch('/api/appointments?summary=1', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.summary) {
+          const next = {
+            pending: Number(data.summary.pending || 0),
+            accepted: Number(data.summary.accepted || 0),
+            total: Number(data.summary.total || 0),
+          };
+          setRequestCounts(next);
+          try {
+            sessionStorage.setItem('aura_cached_req_counts', JSON.stringify(next));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     setMounted(true);
     setActiveProfile(getActiveFamilyProfile());
@@ -126,22 +156,30 @@ export default function Navbar() {
         setFamilyMembers(JSON.parse(cachedFamily));
       } catch (e) {}
     }
+    const cachedReqCounts = sessionStorage.getItem('aura_cached_req_counts');
+    if (cachedReqCounts) {
+      try {
+        setRequestCounts(JSON.parse(cachedReqCounts));
+      } catch (e) {}
+    }
 
-    // Prefetch all key portal routes so clicking any button is instantaneous
-    router.prefetch('/admin');
-    router.prefetch('/doctors');
-    router.prefetch('/prescriptions');
-    router.prefetch('/prescriptions/create');
-    router.prefetch('/doctor/profile');
+    // Immediate prefetch of high-frequency routes, defer secondary routes so clicks stay crisp
     router.prefetch('/dashboard');
-    router.prefetch('/family');
-    router.prefetch('/routine');
-    router.prefetch('/emergency');
-    router.prefetch('/diagnostics');
-    router.prefetch('/followup');
-    router.prefetch('/pharmacy');
-    router.prefetch('/hospitals');
-    router.prefetch('/');
+    router.prefetch('/profile');
+    router.prefetch('/doctors');
+    const prefetchTimer = setTimeout(() => {
+      router.prefetch('/prescriptions');
+      router.prefetch('/prescriptions/create');
+      router.prefetch('/doctor/profile');
+      router.prefetch('/family');
+      router.prefetch('/routine');
+      router.prefetch('/emergency');
+      router.prefetch('/diagnostics');
+      router.prefetch('/followup');
+      router.prefetch('/pharmacy');
+      router.prefetch('/hospitals');
+      router.prefetch('/admin');
+    }, 800);
 
     // Single auth check on mount (avoid repetitive round-trips on every route click)
     fetch('/api/auth/me')
@@ -153,6 +191,7 @@ export default function Navbar() {
           writeCachedUser(data.user);
           if (data.user.role === 'PATIENT') {
             refreshFamilyMembers();
+            refreshPatientRequests();
           }
         } else {
           setUser(null);
@@ -167,7 +206,10 @@ export default function Navbar() {
       if (parsed) {
         setUser(parsed);
         setAvatarFailed(false);
-        if (parsed?.role === 'PATIENT') refreshFamilyMembers();
+        if (parsed?.role === 'PATIENT') {
+          refreshFamilyMembers();
+          refreshPatientRequests();
+        }
         fetch('/api/auth/me')
           .then((res) => res.json())
           .then((data) => {
@@ -181,6 +223,7 @@ export default function Navbar() {
         setUser(null);
         setFamilyMembers([]);
         setActiveProfile(null);
+        setRequestCounts({ pending: 0, accepted: 0, total: 0 });
       }
     };
 
@@ -194,13 +237,24 @@ export default function Navbar() {
       }
     };
 
+    const handleReqUpdate = () => refreshPatientRequests(true);
+
     window.addEventListener('aura_auth_change', handleAuthChange);
+    window.addEventListener('aura_appointments_updated', handleReqUpdate);
     window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
     return () => {
+      clearTimeout(prefetchTimer);
       window.removeEventListener('aura_auth_change', handleAuthChange);
+      window.removeEventListener('aura_appointments_updated', handleReqUpdate);
       window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
     };
   }, [router]);
+
+  useEffect(() => {
+    if (user?.role === 'PATIENT') {
+      refreshPatientRequests(false);
+    }
+  }, [pathname, user?.role]);
 
   const toggleTheme = () => {
     const nextMode = !isDark;
@@ -225,10 +279,14 @@ export default function Navbar() {
     sessionStorage.removeItem('aura_cached_routine');
     sessionStorage.removeItem('aura_cached_prescriptions');
     sessionStorage.removeItem('aura_cached_appointments');
+    sessionStorage.removeItem('aura_cached_req_counts');
+    sessionStorage.removeItem('aura_cached_patient_profile');
+    sessionStorage.removeItem('aura_cached_doctors_default');
     setActiveFamilyProfile(null);
     setUser(null);
     setFamilyMembers([]);
     setActiveProfile(null);
+    setRequestCounts({ pending: 0, accepted: 0, total: 0 });
     setDrawerOpen(false);
     window.dispatchEvent(new Event('aura_auth_change'));
     router.push('/');
@@ -291,47 +349,59 @@ export default function Navbar() {
   if (user) {
     if (user.role === 'ADMIN') {
       navLinks = [
-        { href: '/admin', label: 'Admin Governance', desc: 'BMDC Doctor Verification & Audit Logs', icon: ShieldCheck },
-        { href: '/doctors', label: 'Doctor Roster', desc: 'All Registered Medical Practitioners', icon: UserCheck },
-        { href: '/prescriptions', label: 'Prescriptions Audit', desc: 'All System-wide Clinical Prescriptions', icon: FileText },
+        { href: '/admin', label: 'Admin Portal', desc: '', icon: ShieldCheck },
+        { href: '/doctors', label: 'Doctor Roster', desc: '', icon: UserCheck },
+        { href: '/prescriptions', label: 'Prescriptions', desc: '', icon: FileText },
       ];
     } else if (user.role === 'DOCTOR') {
       navLinks = [
-        { href: '/dashboard', label: 'Doctor Portal', desc: 'Patient Appointments & Video Consultations', icon: HeartPulse },
-        { href: '/doctor/profile', label: 'Doctor Profile & Schedule', desc: 'Photo, Bio, Fees, Leave & Digital Signature', icon: User },
-        { href: '/followup', label: 'Patient Follow-up Chat', desc: '7-Day Free Post-Consultation Chat', icon: MessageSquare },
-        { href: '/prescriptions/create', label: 'Write Prescription', desc: 'Create and Issue Digital Rx', icon: PlusCircle },
-        { href: '/prescriptions', label: 'Prescriptions', desc: 'View All Patient Prescriptions', icon: FileText },
-        { href: '/doctors', label: 'Doctor Network', desc: 'Specialist Directory & Colleagues', icon: UserCheck },
+        { href: '/dashboard', label: 'Doctor Portal', desc: '', icon: HeartPulse },
+        { href: '/doctor/profile', label: 'Profile & Schedule', desc: '', icon: User },
+        { href: '/followup', label: 'Follow-up Chat', desc: '', icon: MessageSquare },
+        { href: '/prescriptions/create', label: 'Write Prescription', desc: '', icon: PlusCircle },
+        { href: '/prescriptions', label: 'Prescriptions', desc: '', icon: FileText },
+        { href: '/doctors', label: 'Doctor Network', desc: '', icon: UserCheck },
       ];
     } else {
       // Default: PATIENT
       navLinks = [
-        { href: '/dashboard', label: 'Health Dashboard', desc: 'Vitals, Physiological Body Map & Analytics', icon: HeartPulse },
+        { href: '/dashboard', label: 'Dashboard', desc: '', icon: HeartPulse },
+        { href: '/profile', label: 'My Profile & NID', desc: '', icon: User },
+        {
+          href: '/profile?tab=requests',
+          label: 'Booking Requests',
+          desc: '',
+          icon: BellRing,
+          badge:
+            requestCounts.pending > 0
+              ? `${requestCounts.pending} Pending`
+              : requestCounts.accepted > 0
+                ? `${requestCounts.accepted} Accepted`
+                : undefined,
+        },
         {
           href: '/family',
-          label: 'Family Care Hub (পরিবার)',
-          desc: 'বাবা-মা ও পরিবারের সবার প্রোফাইল ও ওষুধ ট্র্যাকিং',
+          label: 'Family Profiles',
+          desc: '',
           icon: Users,
-          badge: `${familyMembers.length + 1} প্রোফাইল`,
+          badge: `${familyMembers.length + 1}`,
         },
-        { href: '/hospitals', label: 'লাইভ বেড ও ICU ফাইন্ডার', desc: 'লাইভ আইসিইউ, সিসিইউ ও ভেন্টিলেটর বেড ট্র্যাকিং', icon: Building2 },
+        { href: '/hospitals', label: 'Hospital Beds & ICU', desc: '', icon: Building2 },
         {
-          label: 'মেডিকেল আইডি ও QR কার্ড',
-          desc: 'জরুরি রক্তের গ্রুপ, এলার্জি ও প্রিন্টেবল আইডি কার্ড',
+          label: 'Medical ID & QR',
+          desc: '',
           icon: QrCode,
-          badge: 'কার্ড ভিউ',
           onClick: () => {
             setDrawerOpen(false);
             setShowMedicalIdModal(true);
           },
         },
-        { href: '/pharmacy', label: 'E-Pharmacy & Generic Meds', desc: '1-Click Rx Order & Generic Price Comparator', icon: ShoppingBag },
-        { href: '/followup', label: 'Follow-up & AI Triage', desc: '7-Day Free Doctor Chat & Symptom Triage', icon: MessageSquare },
-        { href: '/diagnostics', label: 'Home Diagnostics & AI Lab', desc: 'Home Test Collection & Bengali AI Explainer', icon: Microscope },
-        { href: '/doctors', label: 'Find Doctors', desc: 'BMDC Specialists & Teleconsultation Slots', icon: UserCheck },
-        { href: '/routine', label: 'Pill-Box Routine', desc: 'Medication Alarms & Daily Pill Tracker', icon: Pill },
-        { href: '/prescriptions', label: 'Prescriptions', desc: 'Digital Encrypted Rx Vault & PDF Downloads', icon: FileText },
+        { href: '/pharmacy', label: 'E-Pharmacy', desc: '', icon: ShoppingBag },
+        { href: '/followup', label: 'Follow-up & Triage', desc: '', icon: MessageSquare },
+        { href: '/diagnostics', label: 'Lab & AI Diagnostics', desc: '', icon: Microscope },
+        { href: '/doctors', label: 'Find Doctors', desc: '', icon: UserCheck },
+        { href: '/routine', label: 'Pill-Box Routine', desc: '', icon: Pill },
+        { href: '/prescriptions', label: 'Prescriptions', desc: '', icon: FileText },
       ];
     }
   }
@@ -568,19 +638,60 @@ export default function Navbar() {
                   </button>
                 </div>
 
-                {/* User Avatar Circle (Desktop/Tablet) */}
-                {user.avatar && !avatarFailed ? (
-                  <img
-                    src={user.avatar}
-                    alt={user.name || 'Profile'}
-                    onError={() => setAvatarFailed(true)}
-                    className="hidden sm:block w-10 h-10 sm:w-11 sm:h-11 rounded-2xl object-cover shadow-md shrink-0 border border-teal-400/40 bg-slate-900"
-                  />
-                ) : (
-                  <div className="hidden sm:flex w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm items-center justify-center shadow-md select-none shrink-0 border border-teal-400/30">
-                    {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
-                  </div>
+                {/* Patient Request Status Icon -> Opens Booking Requests Option inside Profile */}
+                {user.role === 'PATIENT' && (
+                  <Link
+                    href="/profile?tab=requests"
+                    prefetch={true}
+                    title={
+                      requestCounts.pending > 0
+                        ? `${requestCounts.pending} request pending doctor approval`
+                        : requestCounts.accepted > 0
+                          ? `${requestCounts.accepted} request accepted`
+                          : 'View booking request status'
+                    }
+                    className={`relative flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl border transition-all duration-150 active:scale-95 shrink-0 ${
+                      requestCounts.pending > 0
+                        ? 'bg-amber-500/15 border-amber-500/35 text-amber-500 dark:text-amber-300 hover:bg-amber-500/25'
+                        : requestCounts.accepted > 0
+                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/25'
+                          : 'bg-slate-100 dark:bg-slate-900/80 border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <BellRing className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                    {requestCounts.pending > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black flex items-center justify-center shadow-sm">
+                        {requestCounts.pending}
+                      </span>
+                    )}
+                    {requestCounts.pending === 0 && requestCounts.accepted > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black flex items-center justify-center shadow-sm">
+                        {requestCounts.accepted}
+                      </span>
+                    )}
+                  </Link>
                 )}
+
+                {/* User Avatar Circle -> Opens Profile Settings */}
+                <Link
+                  href={user.role === 'DOCTOR' ? '/doctor/profile' : user.role === 'ADMIN' ? '/admin' : '/profile'}
+                  prefetch={true}
+                  title="Open Profile"
+                  className="hidden sm:block shrink-0"
+                >
+                  {user.avatar && !avatarFailed ? (
+                    <img
+                      src={user.avatar}
+                      alt={user.name || 'Profile'}
+                      onError={() => setAvatarFailed(true)}
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl object-cover shadow-md border border-teal-400/40 bg-slate-900 hover:brightness-110 transition-all"
+                    />
+                  ) : (
+                    <div className="flex w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm items-center justify-center shadow-md select-none border border-teal-400/30 hover:brightness-110 transition-all">
+                      {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                    </div>
+                  )}
+                </Link>
               </div>
             )}
 
@@ -741,9 +852,11 @@ export default function Navbar() {
                               </span>
                             )}
                           </div>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
-                            {item.desc}
-                          </p>
+                          {item.desc && (
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                              {item.desc}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
@@ -828,9 +941,11 @@ export default function Navbar() {
                       </div>
                       <div>
                         <span className="text-xs font-bold leading-tight block">{item.label}</span>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
-                          {item.desc}
-                        </p>
+                        {item.desc && (
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                            {item.desc}
+                          </p>
+                        )}
                       </div>
                     </div>
                     {currentActive && (

@@ -125,27 +125,17 @@ export default function PrescriptionsPage() {
       </div>
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
         <div>
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
-              E-Prescription Vault
-            </span>
-            <span className="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">
-              PDF Generator
-            </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Prescriptions</h1>
             {user?.role === 'PATIENT' && activeProfile && (
               <span className="px-2 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
-                {activeProfile.name} ({activeProfile.relationship})
+                {activeProfile.name}
               </span>
             )}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            Digital Prescriptions (ই-প্রেসক্রিপশন)
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            ডাক্তার কর্তৃক প্রেরিত সমস্ত প্রেসক্রিপশন দেখুন এবং যেকোনো সময় অফিসিয়াল PDF ডাউনলোড করুন।
-          </p>
+          <p className="text-xs text-slate-400 mt-1">View records and download PDF prescriptions.</p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
@@ -155,7 +145,7 @@ export default function PrescriptionsPage() {
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-emerald-500 hover:text-slate-950 text-white transition-all shadow-sm active:scale-95 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 text-emerald-400" />
-            <span>E-Pharmacy & Generic Meds (ফার্মেসি)</span>
+            <span>E-Pharmacy</span>
           </Link>
 
           {user?.role === 'DOCTOR' && (
@@ -165,7 +155,7 @@ export default function PrescriptionsPage() {
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 hover:brightness-110 shadow-lg shadow-emerald-500/20 transition-all active:scale-95 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Write New E-Prescription</span>
+              <span>Write Rx</span>
             </Link>
           )}
         </div>

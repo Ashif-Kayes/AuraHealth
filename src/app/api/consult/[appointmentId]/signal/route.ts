@@ -25,7 +25,7 @@ function parseChatMessages(raw: string | null | undefined): StoredConsultMessage
 }
 
 async function authorizeParticipant(appointmentId: string) {
-  const user = await getCurrentUser();
+  const user = await getCurrentUser({ omitMedia: true });
   if (!user) {
     return { ok: false as const, status: 401, error: 'Unauthorized' };
   }

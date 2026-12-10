@@ -10,9 +10,11 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  CreditCard,
   Eye,
   EyeOff,
   FileSignature,
+  FileText,
   KeyRound,
   Lock,
   PauseCircle,
@@ -74,21 +76,22 @@ function timeInputValue(label: string) {
   return `${String(hour).padStart(2, '0')}:${match[2]}`;
 }
 
-function readImageAsDataUrl(file: File): Promise<string> {
+function readImageAsDataUrl(file: File, allowPdf = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const looksLikeImage =
       file.type.startsWith('image/') ||
       /\.(png|jpe?g|webp|gif|bmp|svg|heic|heif|avif)$/i.test(file.name);
-    if (!looksLikeImage) {
-      reject(new Error('Please choose a valid image file.'));
+    const looksLikePdf = allowPdf && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
+    if (!looksLikeImage && !looksLikePdf) {
+      reject(new Error(allowPdf ? 'Please choose a valid image or PDF file.' : 'Please choose a valid image file.'));
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('Unable to read image file.'));
+      else reject(new Error('Unable to read file.'));
     };
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onerror = () => reject(new Error('Failed to read file.'));
     reader.readAsDataURL(file);
   });
 }
@@ -135,6 +138,12 @@ export default function DoctorProfileSettingsPage() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [signatureUrl, setSignatureUrl] = useState('');
+  const [nidNumber, setNidNumber] = useState('');
+  const [nidDocUrl, setNidDocUrl] = useState('');
+  const [nidFileType, setNidFileType] = useState('');
+  const [passportNumber, setPassportNumber] = useState('');
+  const [passportDocUrl, setPassportDocUrl] = useState('');
+  const [passportFileType, setPassportFileType] = useState('');
 
   // Security / Password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -166,6 +175,12 @@ export default function DoctorProfileSettingsPage() {
     setIsOnLeave(Boolean(p.isOnLeave));
     if (p.schedule) setSchedule(p.schedule as WeeklySchedule);
     setSignatureUrl(String(p.signatureUrl || ''));
+    setNidNumber(String(p.nidNumber || ''));
+    setNidDocUrl(String(p.nidDocUrl || ''));
+    setNidFileType(String(p.nidFileType || ''));
+    setPassportNumber(String(p.passportNumber || ''));
+    setPassportDocUrl(String(p.passportDocUrl || ''));
+    setPassportFileType(String(p.passportFileType || ''));
     if (p.analytics) setAnalytics(p.analytics as DoctorAnalytics);
   };
 
@@ -302,6 +317,39 @@ export default function DoctorProfileSettingsPage() {
     }
   };
 
+  const handleIdentityDocUpload = async (
+    kind: 'nid' | 'passport',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setSuccess(`Uploading ${kind === 'nid' ? 'NID' : 'Passport'} document...`);
+    setSaving(true);
+    try {
+      const rawUrl = await readImageAsDataUrl(file, true);
+      const payload =
+        kind === 'nid'
+          ? { nidNumber: nidNumber.trim(), nidDocUrl: rawUrl }
+          : { passportNumber: passportNumber.trim(), passportDocUrl: rawUrl };
+      const res = await fetch('/api/doctors/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed.');
+      hydrateFromProfile(data.profile);
+      setSuccess(`${kind === 'nid' ? 'NID' : 'Passport'} document uploaded & saved.`);
+    } catch (err) {
+      setSuccess('');
+      setError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setSaving(false);
+      e.target.value = '';
+    }
+  };
+
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -328,6 +376,10 @@ export default function DoctorProfileSettingsPage() {
           isOnLeave,
           schedule,
           signatureUrl: signatureUrl || '',
+          nidNumber: nidNumber.trim(),
+          nidDocUrl: nidDocUrl || '',
+          passportNumber: passportNumber.trim(),
+          passportDocUrl: passportDocUrl || '',
         }),
       });
       const data = await res.json();
@@ -905,6 +957,118 @@ export default function DoctorProfileSettingsPage() {
                     </button>
                   )}
                 </div>
+              </div>
+
+              {/* National ID (NID) Document */}
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex-1">
+                    <label className="text-sm font-bold text-white flex items-center gap-2 mb-1.5">
+                      <CreditCard className="w-4 h-4 text-cyan-400" />
+                      <span>National ID (NID)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={nidNumber}
+                      onChange={(e) => setNidNumber(e.target.value)}
+                      placeholder="Enter NID Number"
+                      className="w-full px-3.5 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 sm:pt-5">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{nidDocUrl ? 'Replace NID' : 'Upload NID'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf,.heic,.heif"
+                        className="hidden"
+                        onChange={(e) => void handleIdentityDocUpload('nid', e)}
+                      />
+                    </label>
+                    {nidDocUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNidDocUrl('')}
+                        className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {nidDocUrl ? (
+                  nidFileType === 'application/pdf' || nidDocUrl.startsWith('data:application/pdf') ? (
+                    <a
+                      href={nidDocUrl}
+                      download="Doctor_NID.pdf"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 text-emerald-300 text-xs font-semibold"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>NID PDF Uploaded</span>
+                    </a>
+                  ) : (
+                    <img src={nidDocUrl} alt="Doctor NID" className="max-h-32 rounded-xl border border-white/15 object-contain bg-white/95 p-1" />
+                  )
+                ) : (
+                  <div className="text-xs text-slate-500">No NID document uploaded</div>
+                )}
+              </div>
+
+              {/* Passport Document */}
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex-1">
+                    <label className="text-sm font-bold text-white flex items-center gap-2 mb-1.5">
+                      <CreditCard className="w-4 h-4 text-emerald-400" />
+                      <span>Passport</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={passportNumber}
+                      onChange={(e) => setPassportNumber(e.target.value)}
+                      placeholder="Enter Passport Number"
+                      className="w-full px-3.5 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 sm:pt-5">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{passportDocUrl ? 'Replace Passport' : 'Upload Passport'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf,.heic,.heif"
+                        className="hidden"
+                        onChange={(e) => void handleIdentityDocUpload('passport', e)}
+                      />
+                    </label>
+                    {passportDocUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPassportDocUrl('')}
+                        className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {passportDocUrl ? (
+                  passportFileType === 'application/pdf' || passportDocUrl.startsWith('data:application/pdf') ? (
+                    <a
+                      href={passportDocUrl}
+                      download="Doctor_Passport.pdf"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 text-emerald-300 text-xs font-semibold"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Passport PDF Uploaded</span>
+                    </a>
+                  ) : (
+                    <img src={passportDocUrl} alt="Doctor Passport" className="max-h-32 rounded-xl border border-white/15 object-contain bg-white/95 p-1" />
+                  )
+                ) : (
+                  <div className="text-xs text-slate-500">No Passport document uploaded</div>
+                )}
               </div>
 
               <div className="flex justify-end">

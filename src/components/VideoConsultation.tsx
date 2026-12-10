@@ -1487,8 +1487,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           ref={stageContainerRef}
           className={
             isFullscreen
-              ? 'flex-1 w-full h-full bg-slate-950 flex flex-col justify-between overflow-hidden relative'
-              : 'lg:col-span-8 flex flex-col gap-3 sm:gap-4'
+              ? 'keep-dark flex-1 w-full h-full bg-slate-950 flex flex-col justify-between overflow-hidden relative'
+              : 'keep-dark lg:col-span-8 flex flex-col gap-3 sm:gap-4'
           }
         >
           <div
