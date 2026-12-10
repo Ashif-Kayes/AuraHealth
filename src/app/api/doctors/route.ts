@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { isDoctorOnLeave } from '@/lib/doctor-schedule';
+import { getDoctorBookingSettings, isDoctorOnLeave } from '@/lib/doctor-schedule';
 
 export async function GET(req: Request) {
   try {
@@ -91,14 +91,19 @@ export async function GET(req: Request) {
       }
     }
 
-    const doctors = rawDoctors.map((doc) => ({
-      ...doc,
-      user: {
-        ...doc.user,
-        avatar: avatarMap.get(doc.user.id) || undefined,
-      },
-      isOnLeave: isDoctorOnLeave(doc.timeSlots),
-    }));
+    const doctors = rawDoctors.map((doc) => {
+      const settings = getDoctorBookingSettings(doc.timeSlots);
+      return {
+        ...doc,
+        user: {
+          ...doc.user,
+          avatar: avatarMap.get(doc.user.id) || undefined,
+        },
+        isOnLeave: isDoctorOnLeave(doc.timeSlots),
+        bookingMode: settings.bookingMode,
+        maxPerSlot: settings.maxPerSlot,
+      };
+    });
 
     return NextResponse.json({ doctors });
   } catch (error) {

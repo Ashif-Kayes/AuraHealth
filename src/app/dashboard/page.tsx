@@ -24,12 +24,13 @@ import {
   X,
   BellRing,
   XCircle,
+  Trash2,
 } from 'lucide-react';
 import VitalTracker from '@/components/VitalTracker';
 import MedicalVault from '@/components/MedicalVault';
 import { ActiveFamilyProfile, AppointmentData, PrescriptionMedicine, UserSession } from '@/lib/types';
 import { writeCachedUser } from '@/lib/client-auth-cache';
-import { getConsultationAccessStatus, SLOT_DURATION_MINUTES } from '@/lib/doctor-schedule';
+import { currentClinicDate, getConsultationAccessStatus, SLOT_DURATION_MINUTES } from '@/lib/doctor-schedule';
 
 // Lazy-load 3D Three.js BodyMap so Dashboard renders instantaneously right after Sign In
 const BodyMap = dynamic(() => import('@/components/BodyMap'), {
@@ -63,6 +64,8 @@ export default function DashboardPage() {
   const [patientAptFilter, setPatientAptFilter] = useState<'ALL' | 'PENDING' | 'CONFIRMED'>('ALL');
   const [cancellingAptId, setCancellingAptId] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState('');
+  const [removingDocAptId, setRemovingDocAptId] = useState<string | null>(null);
+  const [clearingCancelled, setClearingCancelled] = useState(false);
 
   const pickUpcomingAppointment = (apps: AppointmentData[], currentNow = new Date()): AppointmentData | null => {
     const activeList = apps.filter((a) => a.status === 'CONFIRMED' || a.status === 'PENDING');
@@ -153,10 +156,81 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDoctorRemove = async (appointmentId: string) => {
+    setRemovingDocAptId(appointmentId);
+    const previous = appointments;
+    const nextList = appointments.filter((a) => a.id !== appointmentId);
+    setAppointments(nextList);
+    if (reviewingApt?.id === appointmentId) setReviewingApt(null);
+    try {
+      sessionStorage.setItem('aura_cached_appointments', JSON.stringify(nextList));
+    } catch {}
+
+    try {
+      const res = await fetch(`/api/appointments?id=${encodeURIComponent(appointmentId)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Could not remove appointment.');
+      }
+      loadAppointments('DOCTOR', null);
+    } catch (err) {
+      setAppointments(previous);
+      setReviewActionError(err instanceof Error ? err.message : 'Unable to remove appointment.');
+    } finally {
+      setRemovingDocAptId(null);
+    }
+  };
+
+  const handleDoctorClearCancelled = async () => {
+    setClearingCancelled(true);
+    const previous = appointments;
+    const nextList = appointments.filter((a) => a.status !== 'CANCELLED');
+    setAppointments(nextList);
+    try {
+      sessionStorage.setItem('aura_cached_appointments', JSON.stringify(nextList));
+    } catch {}
+
+    try {
+      const res = await fetch('/api/appointments?clearCancelled=1', { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Could not clear cancelled items.');
+      }
+      loadAppointments('DOCTOR', null);
+    } catch (err) {
+      setAppointments(previous);
+      setReviewActionError(err instanceof Error ? err.message : 'Unable to clear cancelled items.');
+    } finally {
+      setClearingCancelled(false);
+    }
+  };
+
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(timer);
   }, []);
+
+  const openDoctorReviewModal = async (apt: AppointmentData) => {
+    setReviewActionError('');
+    setReviewingApt(apt);
+    if (!apt.patientReview) {
+      try {
+        const res = await fetch(`/api/appointments?reviewId=${encodeURIComponent(apt.id)}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (res.ok && data.patientReview) {
+          setReviewingApt((curr) =>
+            curr && curr.id === apt.id
+              ? { ...curr, patientReview: data.patientReview, submittedDocs: data.submittedDocs || [] }
+              : curr
+          );
+        }
+      } catch {}
+    }
+  };
 
   // Auto-sync Doctor appointments cleanly so Patient cancellations & new requests appear live
   useEffect(() => {
@@ -176,6 +250,28 @@ export default function DashboardPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.role]);
+
+  // Light Patient sync when waiting in a live queue so "Your Turn!" lights up automatically
+  useEffect(() => {
+    if (user?.role !== 'PATIENT') return;
+    const todayStr = currentClinicDate(now);
+    const hasTodayQueue = appointments.some(
+      (a) => a.status === 'CONFIRMED' && a.appointmentDate === todayStr
+    );
+    if (!hasTodayQueue) return;
+    const syncPatient = () => {
+      if (document.visibilityState === 'visible') {
+        loadAppointments('PATIENT', activeProfile?.id || null);
+      }
+    };
+    const interval = setInterval(syncPatient, 7000);
+    window.addEventListener('focus', syncPatient);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', syncPatient);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.role, appointments.length, activeProfile?.id]);
 
   const loadAppointments = async (role: string, profileId?: string | null) => {
     try {
@@ -404,11 +500,22 @@ export default function DashboardPage() {
               <Video className="w-5 h-5 text-emerald-400" />
               <span>Appointments & Requests</span>
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {appointments.some((a) => a.status === 'PENDING') && (
                 <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
                   {appointments.filter((a) => a.status === 'PENDING').length} Pending Review
                 </span>
+              )}
+              {appointments.some((a) => a.status === 'CANCELLED') && (
+                <button
+                  type="button"
+                  disabled={clearingCancelled}
+                  onClick={handleDoctorClearCancelled}
+                  className="inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 light:text-rose-700 light:bg-rose-100 font-bold border border-rose-500/30 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{clearingCancelled ? 'Clearing...' : 'Clear Cancelled'}</span>
+                </button>
               )}
               <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">
                 {appointments.length} Total
@@ -425,7 +532,16 @@ export default function DashboardPage() {
                   apt.doctor?.timeSlots ?? user.doctorProfile?.timeSlots,
                   apt.status,
                   SLOT_DURATION_MINUTES,
-                  now
+                  now,
+                  {
+                    isDoctor: true,
+                    mySerial: apt.queueInfo?.serialNumber ?? null,
+                    nowServingSerial: apt.queueInfo?.nowServingSerial ?? null,
+                    patientsAhead: apt.queueInfo?.patientsAhead ?? 0,
+                    isMyTurn: apt.queueInfo?.isMyTurn ?? true,
+                    isHeld: apt.queueInfo?.isHeld ?? false,
+                    extendedMinutes: apt.queueInfo?.extendedMinutes ?? 0,
+                  }
                 );
                 const submittedCount = apt.submittedDocs?.length || 0;
                 const priorRxCount = apt.patientReview?.priorPrescriptions?.length || 0;
@@ -475,8 +591,20 @@ export default function DashboardPage() {
                             ? apt.timeSlot.includes('(Cancelled-')
                               ? 'Cancelled by Patient'
                               : 'Declined'
-                            : apt.status}
+                            : apt.queueInfo?.serialNumber
+                              ? `${apt.status} · Token #${apt.queueInfo.serialNumber}`
+                              : apt.status}
                         </span>
+                        {apt.queueInfo?.isMyTurn && apt.status === 'CONFIRMED' && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500 text-slate-950">
+                            Active Turn
+                          </span>
+                        )}
+                        {apt.queueInfo?.isHeld && apt.status === 'CONFIRMED' && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            On Hold
+                          </span>
+                        )}
                         {apt.status !== 'PENDING' && apt.status !== 'CANCELLED' && (
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
@@ -575,10 +703,7 @@ export default function DashboardPage() {
 
                         <button
                           type="button"
-                          onClick={() => {
-                            setReviewActionError('');
-                            setReviewingApt(apt);
-                          }}
+                          onClick={() => void openDoctorReviewModal(apt)}
                           className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-all cursor-pointer"
                           title="Patient Profile & Prior Rx"
                         >
@@ -606,6 +731,17 @@ export default function DashboardPage() {
                         </Link>
                       </>
                     )}
+
+                    <button
+                      type="button"
+                      disabled={removingDocAptId === apt.id}
+                      onClick={() => handleDoctorRemove(apt.id)}
+                      title="Remove appointment card"
+                      className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-bold bg-rose-500/15 light:bg-rose-100 hover:bg-rose-500/25 light:hover:bg-rose-200 text-rose-300 light:text-rose-700 border border-rose-500/30 light:border-rose-300 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{removingDocAptId === apt.id ? 'Removing...' : 'Remove'}</span>
+                    </button>
                   </div>
                 </div>
                 );
@@ -1041,7 +1177,18 @@ export default function DashboardPage() {
                     apt.doctor?.timeSlots,
                     apt.status,
                     SLOT_DURATION_MINUTES,
-                    now
+                    now,
+                    apt.queueInfo
+                      ? {
+                          isDoctor: false,
+                          mySerial: apt.queueInfo.serialNumber,
+                          nowServingSerial: apt.queueInfo.nowServingSerial,
+                          patientsAhead: apt.queueInfo.patientsAhead,
+                          isMyTurn: apt.queueInfo.isMyTurn,
+                          isHeld: apt.queueInfo.isHeld,
+                          extendedMinutes: apt.queueInfo.extendedMinutes,
+                        }
+                      : undefined
                   );
                   const isPending = apt.status === 'PENDING';
                   const isDeclined = apt.status === 'CANCELLED';
@@ -1091,9 +1238,11 @@ export default function DashboardPage() {
                                     ? 'bg-rose-600 text-white keep-white'
                                     : access.code === 'PENDING_APPROVAL'
                                       ? 'bg-amber-500 text-slate-950'
-                                      : access.canJoin
-                                        ? 'bg-emerald-500 text-slate-950'
-                                        : 'bg-emerald-500/20 light:bg-emerald-100 text-emerald-300 light:text-emerald-800 border border-emerald-500/30 light:border-emerald-300'
+                                      : access.code === 'IN_QUEUE_WAIT'
+                                        ? 'bg-amber-500/20 light:bg-amber-100 text-amber-300 light:text-amber-800 border border-amber-500/35 light:border-amber-300'
+                                        : access.canJoin
+                                          ? 'bg-emerald-500 text-slate-950'
+                                          : 'bg-emerald-500/20 light:bg-emerald-100 text-emerald-300 light:text-emerald-800 border border-emerald-500/30 light:border-emerald-300'
                               }`}
                             >
                               {isDeclined
@@ -1104,10 +1253,17 @@ export default function DashboardPage() {
                                   ? 'Doctor On Leave'
                                   : access.code === 'PENDING_APPROVAL'
                                     ? 'Pending Confirmation'
-                                    : access.canJoin
-                                      ? `Confirmed · Live (${access.countdownText})`
-                                      : `Confirmed · ${access.countdownText || access.headline}`}
+                                    : access.code === 'IN_QUEUE_WAIT'
+                                      ? `Queue · Serving #${apt.queueInfo?.nowServingSerial || 1} (${apt.queueInfo?.patientsAhead || 1} ahead)`
+                                      : access.canJoin
+                                        ? `Your Turn! Live (${access.countdownText})`
+                                        : `Confirmed · ${access.countdownText || access.headline}`}
                             </span>
+                            {apt.queueInfo?.serialNumber && (
+                              <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-500/20 light:bg-cyan-100 text-cyan-200 light:text-cyan-800 border border-cyan-500/30 light:border-cyan-300">
+                                Token #{apt.queueInfo.serialNumber}
+                              </span>
+                            )}
                             {apt.familyMember && (
                               <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-white/10 light:bg-slate-200 text-cyan-200 light:text-cyan-800">
                                 {apt.familyMember.name}
@@ -1176,9 +1332,11 @@ export default function DashboardPage() {
                             <span>
                               {isPending
                                 ? 'Pending Status'
-                                : access.canJoin
-                                  ? 'Join Video Call'
-                                  : `Join at ${apt.timeSlot}`}
+                                : access.code === 'IN_QUEUE_WAIT'
+                                  ? 'Open Waiting Room'
+                                  : access.canJoin
+                                    ? 'Join Video Call'
+                                    : `Join at ${apt.queueInfo?.baseSlot || apt.timeSlot}`}
                             </span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </Link>

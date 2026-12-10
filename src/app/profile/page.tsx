@@ -903,6 +903,16 @@ export default function PatientProfilePage() {
                                 Accepted
                               </span>
                             )}
+                            {reqItem.queueInfo?.serialNumber && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+                                Token #{reqItem.queueInfo.serialNumber}
+                                {isAccepted && reqItem.queueInfo.nowServingSerial
+                                  ? reqItem.queueInfo.isMyTurn
+                                    ? ' · Your Turn!'
+                                    : ` · Serving #${reqItem.queueInfo.nowServingSerial}`
+                                  : ''}
+                              </span>
+                            )}
                             {isDeclined && (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30">
                                 <XCircle className="w-3 h-3" />

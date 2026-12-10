@@ -2,9 +2,120 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { currentClinicDate, isDoctorOnLeave, isSlotBookableAtTime, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import {
+  currentClinicDate,
+  getDoctorBookingSettings,
+  isDoctorOnLeave,
+  isSlotBookableAtTime,
+  parseDoctorSchedule,
+  parseSlotTokenLabel,
+  weekDayForDate,
+} from '@/lib/doctor-schedule';
 import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 import { isHeicImageDataUrl, normalizeBrowserImageDataUrl } from '@/lib/image-normalize';
+import {
+  buildAppointmentPatientBrief,
+  DEFAULT_QUEUE_STATE,
+  getSessionQueueState,
+  getSessionQueueStateMap,
+  resolveSessionQueueMetrics,
+  sessionQueueTitle,
+} from '@/lib/queue-service';
+import { AppointmentQueueInfo } from '@/lib/types';
+
+async function attachQueueMetricsToAppointments<
+  T extends {
+    id: string;
+    doctorId: string;
+    appointmentDate: string;
+    timeSlot: string;
+    status: string;
+    doctor?: { userId?: string; timeSlots?: string | null };
+  },
+>(rows: T[]): Promise<Map<string, AppointmentQueueInfo>> {
+  const result = new Map<string, AppointmentQueueInfo>();
+  const activeRows = rows.filter((r) => r.status === 'PENDING' || r.status === 'CONFIRMED');
+  if (activeRows.length === 0) return result;
+
+  const uniquePairs = new Map<string, { doctorId: string; appointmentDate: string }>();
+  const doctorUserIds: string[] = [];
+  const queueTitles: string[] = [];
+  const docTimeSlotsByDocId = new Map<string, string | null | undefined>();
+  const docUserIdByDocId = new Map<string, string>();
+
+  for (const r of activeRows) {
+    uniquePairs.set(`${r.doctorId}::${r.appointmentDate}`, {
+      doctorId: r.doctorId,
+      appointmentDate: r.appointmentDate,
+    });
+    if (r.doctor?.timeSlots !== undefined) docTimeSlotsByDocId.set(r.doctorId, r.doctor.timeSlots);
+    if (r.doctor?.userId) {
+      docUserIdByDocId.set(r.doctorId, r.doctor.userId);
+      doctorUserIds.push(r.doctor.userId);
+    }
+    const { baseSlot } = parseSlotTokenLabel(r.timeSlot);
+    if (baseSlot) queueTitles.push(sessionQueueTitle(r.appointmentDate, baseSlot));
+  }
+
+  const pairClauses = Array.from(uniquePairs.values());
+  const missingDocIds = Array.from(new Set(activeRows.map((r) => r.doctorId))).filter(
+    (id) => !docUserIdByDocId.has(id)
+  );
+
+  const [siblingApts, missingDocs] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        OR: pairClauses.map((p) => ({
+          doctorId: p.doctorId,
+          appointmentDate: p.appointmentDate,
+          status: { in: ['PENDING', 'CONFIRMED'] },
+        })),
+      },
+      select: {
+        id: true,
+        doctorId: true,
+        appointmentDate: true,
+        timeSlot: true,
+        status: true,
+        createdAt: true,
+      },
+    }),
+    missingDocIds.length
+      ? prisma.doctorProfile.findMany({
+          where: { id: { in: missingDocIds } },
+          select: { id: true, userId: true, timeSlots: true },
+        })
+      : [],
+  ]);
+
+  for (const d of missingDocs) {
+    docUserIdByDocId.set(d.id, d.userId);
+    doctorUserIds.push(d.userId);
+    if (!docTimeSlotsByDocId.has(d.id)) docTimeSlotsByDocId.set(d.id, d.timeSlots);
+  }
+
+  const queueStateMap = await getSessionQueueStateMap(doctorUserIds, queueTitles);
+
+  const grouped = new Map<string, typeof siblingApts>();
+  for (const s of siblingApts) {
+    const { baseSlot } = parseSlotTokenLabel(s.timeSlot);
+    const key = `${s.doctorId}::${s.appointmentDate}::${baseSlot}`;
+    const list = grouped.get(key) || [];
+    list.push(s);
+    grouped.set(key, list);
+  }
+
+  grouped.forEach((groupRows, key) => {
+    const [doctorId, appointmentDate, baseSlot] = key.split('::');
+    const doctorUserId = docUserIdByDocId.get(doctorId) || '';
+    const title = sessionQueueTitle(appointmentDate, baseSlot);
+    const state = queueStateMap.get(`${doctorUserId}::${title}`) || DEFAULT_QUEUE_STATE;
+    const metrics = resolveSessionQueueMetrics(groupRows, state, docTimeSlotsByDocId.get(doctorId));
+    metrics.forEach((info, aptId) => result.set(aptId, info));
+  });
+
+  return result;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +144,38 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const rawFamilyMemberId = searchParams.get('familyMemberId');
     const summaryOnly = searchParams.get('summary') === '1';
+    const reviewId = searchParams.get('reviewId');
+
+    if (reviewId && user.role === 'DOCTOR' && user.doctorProfile) {
+      const apt = await prisma.appointment.findUnique({
+        where: { id: reviewId },
+        select: { id: true, doctorId: true, patientId: true, familyMemberId: true },
+      });
+      if (!apt || apt.doctorId !== user.doctorProfile.id) {
+        return NextResponse.json({ error: 'Appointment not found.' }, { status: 404 });
+      }
+      const [patientReview, submittedDocs] = await Promise.all([
+        buildAppointmentPatientBrief(apt.id, apt.patientId, apt.familyMemberId),
+        prisma.medicalDocument.findMany({
+          where: {
+            notes: apt.id,
+            category: { in: ['APPOINTMENT_RX_LINK', 'APPOINTMENT_ATTACHMENT'] },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+      ]);
+      return NextResponse.json({
+        patientReview,
+        submittedDocs: submittedDocs.map((d) => ({
+          id: d.id,
+          title: d.title,
+          category: d.category,
+          fileUrl: d.fileUrl,
+          fileType: d.fileType,
+          createdAt: d.createdAt,
+        })),
+      });
+    }
 
     if (summaryOnly) {
       const whereSummary =
@@ -63,6 +206,7 @@ export async function GET(req: Request) {
           doctor: {
             select: {
               id: true,
+              userId: true,
               specialization: true,
               timeSlots: true,
               availableDays: true,
@@ -144,12 +288,16 @@ export async function GET(req: Request) {
       const safeAvatarCache = new Map<string, string | null>();
       const safeNidCache = new Map<string, { url: string | null; type: string | null }>();
 
+      const queueMap = await attachQueueMetricsToAppointments(appointments);
+
       const enriched = await Promise.all(
         appointments.map(async (apt) => {
+          const queueInfo = queueMap.get(apt.id);
           const isPending = apt.status === 'PENDING';
           if (!isPending) {
             return {
               ...apt,
+              queueInfo,
               patient: {
                 ...apt.patient,
                 avatar: null,
@@ -197,6 +345,7 @@ export async function GET(req: Request) {
 
           return {
             ...apt,
+            queueInfo,
             patient: {
               ...apt.patient,
               avatar: safeAvatar,
@@ -251,6 +400,7 @@ export async function GET(req: Request) {
         doctor: {
           select: {
             id: true,
+            userId: true,
             specialization: true,
             department: true,
             hospital: true,
@@ -308,9 +458,12 @@ export async function GET(req: Request) {
       docsByApt.set(doc.notes, list);
     }
 
+    const patientQueueMap = await attachQueueMetricsToAppointments(appointments);
+
     return NextResponse.json({
       appointments: appointments.map((apt) => ({
         ...apt,
+        queueInfo: patientQueueMap.get(apt.id),
         submittedDocs: (docsByApt.get(apt.id) || []).map((d) => ({
           id: d.id,
           title: d.title,
@@ -392,13 +545,14 @@ export async function POST(req: Request) {
       );
     }
     const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);
-    if (!schedule[appointmentDay].includes(timeSlot.trim())) {
+    const { baseSlot } = parseSlotTokenLabel(timeSlot);
+    if (!schedule[appointmentDay].includes(baseSlot)) {
       return NextResponse.json(
         { error: `That time is not available on ${appointmentDay}. Please choose an available slot.` },
         { status: 400 }
       );
     }
-    if (!isSlotBookableAtTime(appointmentDate, timeSlot)) {
+    if (!isSlotBookableAtTime(appointmentDate, baseSlot)) {
       return NextResponse.json(
         { error: 'That time slot has already ended. Please choose an upcoming time slot.' },
         { status: 400 }
@@ -413,31 +567,47 @@ export async function POST(req: Request) {
       );
     }
 
-    // Check for duplicate booking slot atomically
-    const existingBooking = await prisma.appointment.findFirst({
+    // Multi-patient Serial Queue assignment inside session window (`baseSlot #serial`)
+    const settings = getDoctorBookingSettings(doctor.timeSlots);
+    const dayAppointments = await prisma.appointment.findMany({
       where: {
         doctorId,
         appointmentDate,
-        timeSlot: timeSlot.trim(),
-        status: { in: ['CONFIRMED', 'PENDING'] },
+        status: { in: ['CONFIRMED', 'PENDING', 'COMPLETED'] },
       },
+      select: { id: true, appointmentDate: true, timeSlot: true, status: true, createdAt: true },
     });
 
-    if (existingBooking) {
+    const sessionAppointments = dayAppointments.filter(
+      (a) => parseSlotTokenLabel(a.timeSlot).baseSlot === baseSlot
+    );
+    if (sessionAppointments.length >= settings.maxPerSlot) {
       await prisma.auditLog.create({
         data: {
           action: 'APPOINTMENT_SLOT_CONFLICT',
           actorRole: user.role,
-          details: `Booking collision for Doctor ID ${doctorId} on ${appointmentDate} at ${timeSlot} by User ${user.id}.`,
+          details: `Session full (${settings.maxPerSlot}/${settings.maxPerSlot}) for Doctor ID ${doctorId} on ${appointmentDate} at ${baseSlot} by User ${user.id}.`,
         },
       });
 
       return NextResponse.json(
-        { error: 'This time slot has already been booked. Please choose another available slot.' },
+        {
+          error: `This ${baseSlot} session is full (${settings.maxPerSlot}/${settings.maxPerSlot} tokens booked). Please choose another time or date.`,
+        },
         { status: 409 }
       );
     }
 
+    const usedSerials = new Set(
+      sessionAppointments.map((a) => parseSlotTokenLabel(a.timeSlot).serialNumber ?? 1)
+    );
+    let assignedSerial = 1;
+    while (usedSerials.has(assignedSerial) && assignedSerial <= settings.maxPerSlot + 5) {
+      assignedSerial++;
+    }
+
+    const storedSlot = `${baseSlot} #${assignedSerial}`;
+    const initialStatus = settings.bookingMode === 'AUTO' ? 'CONFIRMED' : 'PENDING';
     const meetingRoomId = `aura-room-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
     const appointment = await prisma.appointment.create({
@@ -446,8 +616,8 @@ export async function POST(req: Request) {
         familyMemberId: resolvedFamily.familyMemberId,
         doctorId,
         appointmentDate,
-        timeSlot: timeSlot.trim(),
-        status: 'PENDING',
+        timeSlot: storedSlot,
+        status: initialStatus,
         consultationType,
         consultationFee: doctor.consultationFee,
         isPaid: true,
@@ -456,8 +626,14 @@ export async function POST(req: Request) {
       },
       include: {
         doctor: {
-          include: {
-            user: { select: { name: true, avatar: true } },
+          select: {
+            id: true,
+            userId: true,
+            specialization: true,
+            hospital: true,
+            timeSlots: true,
+            availableDays: true,
+            user: { select: { name: true } },
           },
         },
         familyMember: {
@@ -521,16 +697,31 @@ export async function POST(req: Request) {
 
     await prisma.auditLog.create({
       data: {
-        action: 'APPOINTMENT_REQUEST_SENT',
+        action: initialStatus === 'CONFIRMED' ? 'APPOINTMENT_CONFIRMED_AUTO' : 'APPOINTMENT_REQUEST_SENT',
         actorRole: user.role,
-        details: `Patient ${user.name} sent request ${appointment.id} to Doctor ${doctor.user.name} for ${appointmentDate} ${timeSlot}.`,
+        details: `Patient ${user.name} booked ${appointment.id} with Doctor ${doctor.user.name} for ${appointmentDate} ${storedSlot} (${initialStatus}).`,
       },
     });
 
+    const qState = await getSessionQueueState(doctor.userId, appointmentDate, baseSlot);
+    const qMetrics = resolveSessionQueueMetrics(
+      [...sessionAppointments, { id: appointment.id, appointmentDate, timeSlot: storedSlot, status: initialStatus }],
+      qState,
+      doctor.timeSlots
+    );
+
     return NextResponse.json({
       success: true,
-      appointment,
-      message: 'Appointment request sent to the doctor for review.',
+      appointment: {
+        ...appointment,
+        queueInfo: qMetrics.get(appointment.id),
+      },
+      bookingMode: settings.bookingMode,
+      serialNumber: assignedSerial,
+      message:
+        initialStatus === 'CONFIRMED'
+          ? `Confirmed! Your Token is #${assignedSerial} for ${baseSlot}.`
+          : `Request sent (Token #${assignedSerial} reserved while awaiting doctor review).`,
     });
   } catch (error: unknown) {
     console.error('Book appointment error:', error);
@@ -656,5 +847,89 @@ export async function PATCH(req: Request) {
   } catch (error) {
     console.error('Review appointment error:', error);
     return NextResponse.json({ error: 'Failed to process appointment request.' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const user = await getCurrentUser({ omitMedia: true });
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const clearCancelled = searchParams.get('clearCancelled') === '1';
+    const appointmentId = searchParams.get('id') || '';
+
+    if (clearCancelled) {
+      if (user.role !== 'DOCTOR' || !user.doctorProfile) {
+        return NextResponse.json({ error: 'Only doctors can clear cancelled appointments.' }, { status: 403 });
+      }
+      const cancelledRows = await prisma.appointment.findMany({
+        where: { doctorId: user.doctorProfile.id, status: 'CANCELLED' },
+        select: { id: true },
+      });
+      const ids = cancelledRows.map((r) => r.id);
+      if (ids.length > 0) {
+        await prisma.medicalDocument.deleteMany({
+          where: {
+            notes: { in: ids },
+            category: { in: ['APPOINTMENT_RX_LINK', 'APPOINTMENT_ATTACHMENT'] },
+          },
+        });
+        await prisma.appointment.deleteMany({ where: { id: { in: ids } } });
+        await prisma.auditLog.create({
+          data: {
+            action: 'APPOINTMENTS_CLEARED_BY_DOCTOR',
+            actorRole: 'DOCTOR',
+            details: `Doctor ${user.name} cleared ${ids.length} cancelled/declined appointment(s).`,
+          },
+        });
+      }
+      return NextResponse.json({ success: true, removedCount: ids.length });
+    }
+
+    if (!appointmentId) {
+      return NextResponse.json({ error: 'Appointment id is required.' }, { status: 400 });
+    }
+
+    const existing = await prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      select: { id: true, doctorId: true, patientId: true, status: true, appointmentDate: true, timeSlot: true },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Appointment not found.' }, { status: 404 });
+    }
+
+    const isDoctorOwner = user.role === 'DOCTOR' && existing.doctorId === user.doctorProfile?.id;
+    const isPatientOwnerCancelled =
+      user.role === 'PATIENT' && existing.patientId === user.id && existing.status === 'CANCELLED';
+
+    if (!isDoctorOwner && !isPatientOwnerCancelled) {
+      return NextResponse.json({ error: 'You are not allowed to remove this appointment.' }, { status: 403 });
+    }
+
+    await prisma.medicalDocument.deleteMany({
+      where: {
+        notes: existing.id,
+        category: { in: ['APPOINTMENT_RX_LINK', 'APPOINTMENT_ATTACHMENT'] },
+      },
+    });
+
+    await prisma.appointment.delete({ where: { id: existing.id } });
+
+    await prisma.auditLog.create({
+      data: {
+        action: isDoctorOwner ? 'APPOINTMENT_REMOVED_BY_DOCTOR' : 'APPOINTMENT_REMOVED_BY_PATIENT',
+        actorRole: user.role,
+        details: `${user.role} ${user.name} removed appointment ${existing.id} (${existing.appointmentDate} ${existing.timeSlot}, was ${existing.status}).`,
+      },
+    });
+
+    return NextResponse.json({ success: true, removedId: existing.id });
+  } catch (error) {
+    console.error('Remove appointment error:', error);
+    return NextResponse.json({ error: 'Failed to remove appointment.' }, { status: 500 });
   }
 }

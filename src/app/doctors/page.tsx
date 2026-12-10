@@ -40,6 +40,10 @@ function DoctorsContent() {
   const [selectedDate, setSelectedDate] = useState(() => currentClinicDate());
   const [selectedSlot, setSelectedSlot] = useState('');
   const [availableBookingSlots, setAvailableBookingSlots] = useState<string[]>([]);
+  const [slotDetails, setSlotDetails] = useState<
+    Record<string, { bookedCount: number; maxPerSlot: number; nextSerial: number | null; isFull: boolean }>
+  >({});
+  const [bookingDocMode, setBookingDocMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [problemDescription, setProblemDescription] = useState('');
   const [bookingError, setBookingError] = useState('');
@@ -123,11 +127,21 @@ function DoctorsContent() {
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Could not load available times.');
-        return { slots: data.availableSlots as string[], fee: data.consultationFee as number };
+        return {
+          slots: data.availableSlots as string[],
+          details: (data.slotDetails || {}) as Record<
+            string,
+            { bookedCount: number; maxPerSlot: number; nextSerial: number | null; isFull: boolean }
+          >,
+          mode: (data.bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO') as 'AUTO' | 'MANUAL',
+          fee: data.consultationFee as number,
+        };
       })
-      .then(({ slots, fee }) => {
+      .then(({ slots, details, mode, fee }) => {
         if (cancelled) return;
         setAvailableBookingSlots(slots);
+        setSlotDetails(details);
+        setBookingDocMode(mode);
         setSelectedSlot((current) => slots.includes(current) ? current : slots[0] || '');
         setBookingDoc((current) => current?.id === bookingDoc.id ? { ...current, consultationFee: fee } : current);
       })
@@ -221,7 +235,9 @@ function DoctorsContent() {
         return;
       }
 
-      setBookingSuccess('Request sent! Doctor will review your profile & prior prescriptions and confirm.');
+      setBookingSuccess(
+        data.message || 'Booking submitted! Check your Dashboard or Profile Requests for live status.'
+      );
       try {
         sessionStorage.removeItem(`aura_cached_appointments_${selectedFamilyMemberId || 'SELF'}`);
       } catch {}
@@ -229,7 +245,7 @@ function DoctorsContent() {
       setTimeout(() => {
         setBookingDoc(null);
         setBookingSuccess('');
-      }, 900);
+      }, 1200);
     } catch (err: unknown) {
       setBookingError(err instanceof Error ? err.message : 'Error sending appointment request');
     } finally {
@@ -518,24 +534,41 @@ function DoctorsContent() {
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Available Time Slots
-                </label>
-                {availabilityLoading ? <p className="text-[11px] text-slate-400">Checking booked times…</p> : bookingSlots.length ? <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-semibold text-slate-300">
+                    Available Sessions (Serial Token Queue)
+                  </label>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      bookingDocMode === 'AUTO'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                    }`}
+                  >
+                    {bookingDocMode === 'AUTO' ? '⚡ Instant Auto-Confirm' : '🛡️ Doctor Review'}
+                  </span>
+                </div>
+                {availabilityLoading ? <p className="text-[11px] text-slate-400">Checking booked tokens…</p> : bookingSlots.length ? <div className="grid grid-cols-2 gap-2">
                   {bookingSlots.map((trimmed) => {
                     const isSelected = selectedSlot === trimmed;
+                    const detail = slotDetails[trimmed];
                     return (
                       <button
                         key={trimmed}
                         type="button"
                         onClick={() => setSelectedSlot(trimmed)}
-                        className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                        className={`py-2 px-3 rounded-xl text-left border transition-all ${
                           isSelected
                             ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
                             : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
                         }`}
                       >
-                        {trimmed}
+                        <div className="text-xs font-bold">{trimmed}</div>
+                        {detail && (
+                          <div className={`text-[10px] ${isSelected ? 'text-slate-900 font-semibold' : 'text-slate-400'}`}>
+                            {detail.bookedCount}/{detail.maxPerSlot} booked · Next Token #{detail.nextSerial}
+                          </div>
+                        )}
                       </button>
                     );
                   })}

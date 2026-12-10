@@ -31,6 +31,8 @@ export interface DoctorProfileData {
   availableDays: string;
   timeSlots: string;
   isOnLeave?: boolean;
+  bookingMode?: 'AUTO' | 'MANUAL';
+  maxPerSlot?: number;
   user?: {
     id?: string;
     name: string;
@@ -138,6 +140,19 @@ export interface PatientReviewPayload {
   priorPrescriptions: PrescriptionData[];
 }
 
+export interface AppointmentQueueInfo {
+  baseSlot: string;
+  serialNumber: number | null;
+  nowServingSerial: number | null;
+  activeAppointmentId: string | null;
+  patientsAhead: number;
+  totalInQueue: number;
+  isMyTurn: boolean;
+  isHeld: boolean;
+  extendedMinutes: number;
+  maxPerSlot: number;
+}
+
 export interface AppointmentData {
   id: string;
   patientId: string;
@@ -164,6 +179,7 @@ export interface AppointmentData {
   prescription?: PrescriptionData;
   submittedDocs?: AppointmentSubmittedDoc[];
   patientReview?: PatientReviewPayload;
+  queueInfo?: AppointmentQueueInfo;
 }
 
 export interface PrescriptionMedicine {

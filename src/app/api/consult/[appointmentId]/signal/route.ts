@@ -3,7 +3,12 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { getConsultationAccessStatus } from '@/lib/doctor-schedule';
+import { getConsultationAccessStatus, parseSlotTokenLabel, SLOT_DURATION_MINUTES } from '@/lib/doctor-schedule';
+import {
+  buildAppointmentPatientBrief,
+  getSessionQueueState,
+  resolveSessionQueueMetrics,
+} from '@/lib/queue-service';
 
 export interface StoredConsultMessage {
   id: string;
@@ -35,6 +40,7 @@ async function authorizeParticipant(appointmentId: string) {
     select: {
       id: true,
       patientId: true,
+      familyMemberId: true,
       doctorId: true,
       appointmentDate: true,
       timeSlot: true,
@@ -44,6 +50,7 @@ async function authorizeParticipant(appointmentId: string) {
       consultChatJson: true,
       doctor: {
         select: {
+          userId: true,
           timeSlots: true,
         },
       },
@@ -61,18 +68,77 @@ async function authorizeParticipant(appointmentId: string) {
     return { ok: false as const, status: 403, error: 'Forbidden' };
   }
 
+  const { baseSlot, serialNumber } = parseSlotTokenLabel(appointment.timeSlot);
+  const [siblingApts, queueState] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        doctorId: appointment.doctorId,
+        appointmentDate: appointment.appointmentDate,
+        status: { in: ['PENDING', 'CONFIRMED'] },
+      },
+      select: {
+        id: true,
+        appointmentDate: true,
+        timeSlot: true,
+        status: true,
+        patient: { select: { name: true } },
+      },
+    }),
+    appointment.doctor?.userId && baseSlot
+      ? getSessionQueueState(appointment.doctor.userId, appointment.appointmentDate, baseSlot)
+      : Promise.resolve({ activeAppointmentId: null, calledAtIso: null, heldIds: [], extendedMinutes: 0 }),
+  ]);
+
+  const sessionApts = siblingApts.filter((a) => parseSlotTokenLabel(a.timeSlot).baseSlot === baseSlot);
+  const queueMetrics = resolveSessionQueueMetrics(sessionApts, queueState, appointment.doctor?.timeSlots);
+  const myQueue = queueMetrics.get(appointment.id);
+
   const access = getConsultationAccessStatus(
     appointment.appointmentDate,
     appointment.timeSlot,
     appointment.doctor?.timeSlots,
-    appointment.status
+    appointment.status,
+    SLOT_DURATION_MINUTES,
+    new Date(),
+    {
+      isDoctor,
+      mySerial: myQueue?.serialNumber ?? serialNumber,
+      nowServingSerial: myQueue?.nowServingSerial ?? null,
+      patientsAhead: myQueue?.patientsAhead ?? 0,
+      isMyTurn: myQueue ? myQueue.isMyTurn : true,
+      isHeld: myQueue ? myQueue.isHeld : false,
+      extendedMinutes: queueState.extendedMinutes,
+    }
   );
 
-  return { ok: true as const, user, appointment, isDoctor, access };
+  const queueTokens = sessionApts
+    .filter((a) => a.status === 'CONFIRMED')
+    .map((a) => {
+      const m = queueMetrics.get(a.id);
+      return {
+        id: a.id,
+        patientName: a.patient?.name || 'Patient',
+        serialNumber: m?.serialNumber ?? 1,
+        isActive: m?.isMyTurn || false,
+        isHeld: m?.isHeld || false,
+      };
+    })
+    .sort((a, b) => a.serialNumber - b.serialNumber);
+
+  return {
+    ok: true as const,
+    user,
+    appointment,
+    isDoctor,
+    access,
+    queueInfo: myQueue || null,
+    queueTokens,
+    extendedMinutes: queueState.extendedMinutes,
+  };
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: { appointmentId: string } }
 ) {
   try {
@@ -81,7 +147,14 @@ export async function GET(
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { appointment, isDoctor, access } = auth;
+    const { appointment, isDoctor, access, queueInfo, queueTokens, extendedMinutes } = auth;
+    const { searchParams } = new URL(req.url);
+    const includeBrief = isDoctor && searchParams.get('includeBrief') === '1';
+
+    const patientBrief = includeBrief
+      ? await buildAppointmentPatientBrief(appointment.id, appointment.patientId, appointment.familyMemberId)
+      : undefined;
+
     const otherPeerId = isDoctor ? appointment.patientPeerId : appointment.doctorPeerId;
 
     return NextResponse.json({
@@ -90,6 +163,10 @@ export async function GET(
       otherPeerId: access.canJoin ? otherPeerId || null : null,
       messages: parseChatMessages(appointment.consultChatJson),
       access,
+      queueInfo,
+      queueTokens: isDoctor ? queueTokens : undefined,
+      extendedMinutes,
+      patientBrief,
     });
   } catch (err) {
     console.error('Consult signal GET error:', err);

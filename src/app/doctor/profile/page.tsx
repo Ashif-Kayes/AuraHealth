@@ -133,6 +133,8 @@ export default function DoctorProfileSettingsPage() {
   // Schedule
   const [schedule, setSchedule] = useState<WeeklySchedule>(emptyWeeklySchedule());
   const [draftTimes, setDraftTimes] = useState<Record<string, string>>({});
+  const [bookingMode, setBookingMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
+  const [maxPerSlot, setMaxPerSlot] = useState('8');
 
   // Private & Confidential Fields
   const [email, setEmail] = useState('');
@@ -173,6 +175,8 @@ export default function DoctorProfileSettingsPage() {
     setBio(String(p.bio || ''));
     setFee(String(p.consultationFee ?? 800));
     setIsOnLeave(Boolean(p.isOnLeave));
+    setBookingMode(p.bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO');
+    setMaxPerSlot(String(p.maxPerSlot ?? 8));
     if (p.schedule) setSchedule(p.schedule as WeeklySchedule);
     setSignatureUrl(String(p.signatureUrl || ''));
     setNidNumber(String(p.nidNumber || ''));
@@ -374,6 +378,8 @@ export default function DoctorProfileSettingsPage() {
           bio: bio.trim(),
           consultationFee: Number(fee),
           isOnLeave,
+          bookingMode,
+          maxPerSlot: Number(maxPerSlot) || 8,
           schedule,
           signatureUrl: signatureUrl || '',
           nidNumber: nidNumber.trim(),
@@ -767,6 +773,64 @@ export default function DoctorProfileSettingsPage() {
                     <Copy className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Mon → All</span>
                   </button>
+                </div>
+              </div>
+
+              {/* Queue & Booking Mode Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-300">
+                    Booking Approval Mode
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBookingMode('AUTO')}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        bookingMode === 'AUTO'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+                      }`}
+                    >
+                      ⚡ Auto-Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBookingMode('MANUAL')}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        bookingMode === 'MANUAL'
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
+                      }`}
+                    >
+                      🛡️ Manual Review
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    {bookingMode === 'AUTO'
+                      ? 'ব্যস্ত থাকলে প্রতিটি বুকিং অটো কনফার্ম হয়ে সিরিয়াল টোকেন পাবে।'
+                      : 'প্রতিটি রিকোয়েস্ট আপনার রিভিউয়ের পর কনফার্ম হবে।'}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-300">
+                    Max Patients Per Slot (Token Limit)
+                  </label>
+                  <select
+                    value={maxPerSlot}
+                    onChange={(e) => setMaxPerSlot(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  >
+                    {[1, 2, 4, 6, 8, 10, 12, 15, 20].map((num) => (
+                      <option key={num} value={String(num)}>
+                        {num} Patient{num > 1 ? 's' : ''} per 1-hour session
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400">
+                    একই সেশনে (যেমন 5:00 PM) সর্বোচ্চ {maxPerSlot} জন সিরিয়াল টোকেন পাবে।
+                  </p>
                 </div>
               </div>
 

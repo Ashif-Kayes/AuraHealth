@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { comparePassword, getCurrentUser, hashPassword } from '@/lib/auth';
 import {
   availableDayNames,
+  getDoctorBookingSettings,
   isDoctorOnLeave,
   parseDoctorSchedule,
   serializeDoctorSchedule,
@@ -201,6 +202,8 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     .filter((a) => a.isPaid && a.status !== 'CANCELLED')
     .reduce((sum, a) => sum + (a.consultationFee || 0), 0);
 
+  const bookingSettings = getDoctorBookingSettings(profile.timeSlots);
+
   return {
     id: profile.id,
     userId: profile.userId,
@@ -220,7 +223,9 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     consultationFee: profile.consultationFee,
     rating: profile.rating,
     totalReviews: profile.totalReviews,
-    isOnLeave: isDoctorOnLeave(profile.timeSlots),
+    isOnLeave: bookingSettings.onLeave,
+    bookingMode: bookingSettings.bookingMode,
+    maxPerSlot: bookingSettings.maxPerSlot,
     schedule: parseDoctorSchedule(profile.timeSlots, profile.availableDays),
     signatureUrl: resolvedSignature,
     nidNumber: nidInfo.number,
@@ -405,11 +410,30 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: 'Provide available time slots for each day.' }, { status: 400 });
     }
 
-    const nextOnLeave = typeof body.isOnLeave === 'boolean' ? body.isOnLeave : isDoctorOnLeave(existing.timeSlots);
+    const existingSettings = getDoctorBookingSettings(existing.timeSlots);
+    const nextOnLeave = typeof body.isOnLeave === 'boolean' ? body.isOnLeave : existingSettings.onLeave;
+    const nextBookingMode =
+      body.bookingMode === 'MANUAL' || body.bookingMode === 'AUTO'
+        ? body.bookingMode
+        : existingSettings.bookingMode;
+    const rawMaxPerSlot = Number(body.maxPerSlot);
+    const nextMaxPerSlot =
+      body.maxPerSlot !== undefined && Number.isFinite(rawMaxPerSlot) && rawMaxPerSlot >= 1 && rawMaxPerSlot <= 30
+        ? Math.floor(rawMaxPerSlot)
+        : existingSettings.maxPerSlot;
 
-    if (body.schedule !== undefined || body.isOnLeave !== undefined) {
+    if (
+      body.schedule !== undefined ||
+      body.isOnLeave !== undefined ||
+      body.bookingMode !== undefined ||
+      body.maxPerSlot !== undefined
+    ) {
       profileUpdateData.availableDays = availableDayNames(nextSchedule).join(', ');
-      profileUpdateData.timeSlots = serializeDoctorSchedule(nextSchedule, nextOnLeave);
+      profileUpdateData.timeSlots = serializeDoctorSchedule(nextSchedule, {
+        onLeave: nextOnLeave,
+        bookingMode: nextBookingMode,
+        maxPerSlot: nextMaxPerSlot,
+      });
     }
 
     if (Object.keys(userUpdateData).length > 0) {

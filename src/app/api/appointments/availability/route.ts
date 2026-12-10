@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { isDoctorOnLeave, isSlotBookableAtTime, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import {
+  getDoctorBookingSettings,
+  isDoctorOnLeave,
+  isSlotBookableAtTime,
+  parseDoctorSchedule,
+  parseSlotTokenLabel,
+  weekDayForDate,
+} from '@/lib/doctor-schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,9 +27,14 @@ export async function GET(req: Request) {
     });
     if (!doctor) return NextResponse.json({ error: 'Doctor not found.' }, { status: 404 });
 
+    const settings = getDoctorBookingSettings(doctor.timeSlots);
+
     if (isDoctorOnLeave(doctor.timeSlots)) {
       return NextResponse.json({
         availableSlots: [],
+        slotDetails: {},
+        bookingMode: settings.bookingMode,
+        maxPerSlot: settings.maxPerSlot,
         consultationFee: doctor.consultationFee,
         isOnLeave: true,
       });
@@ -34,13 +46,63 @@ export async function GET(req: Request) {
         appointmentDate: date,
         status: { in: ['PENDING', 'CONFIRMED', 'COMPLETED'] },
       },
-      select: { timeSlot: true },
+      select: { timeSlot: true, status: true },
     });
+
     const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);
-    const occupiedSlots = new Set(appointments.map((appointment) => appointment.timeSlot));
+    const slotSerials = new Map<string, Set<number>>();
+    const slotCounts = new Map<string, number>();
+
+    for (const apt of appointments) {
+      const parsed = parseSlotTokenLabel(apt.timeSlot);
+      if (!parsed.baseSlot) continue;
+      slotCounts.set(parsed.baseSlot, (slotCounts.get(parsed.baseSlot) || 0) + 1);
+      const set = slotSerials.get(parsed.baseSlot) || new Set<number>();
+      set.add(parsed.serialNumber ?? 1);
+      slotSerials.set(parsed.baseSlot, set);
+    }
+
     const now = new Date();
+    const slotDetails: Record<
+      string,
+      { bookedCount: number; maxPerSlot: number; nextSerial: number | null; isFull: boolean }
+    > = {};
+    const availableSlots: string[] = [];
+    const bookedSlots: string[] = [];
+
+    for (const slot of schedule[day]) {
+      const bookableTime = isSlotBookableAtTime(date, slot, now);
+      if (!bookableTime) continue;
+
+      const bookedCount = slotCounts.get(slot) || 0;
+      const usedSet = slotSerials.get(slot) || new Set<number>();
+      let nextSerial: number | null = null;
+      for (let k = 1; k <= settings.maxPerSlot; k++) {
+        if (!usedSet.has(k)) {
+          nextSerial = k;
+          break;
+        }
+      }
+      const isFull = bookedCount >= settings.maxPerSlot || nextSerial === null;
+      slotDetails[slot] = {
+        bookedCount,
+        maxPerSlot: settings.maxPerSlot,
+        nextSerial,
+        isFull,
+      };
+      if (isFull) {
+        bookedSlots.push(slot);
+      } else {
+        availableSlots.push(slot);
+      }
+    }
+
     return NextResponse.json({
-      availableSlots: schedule[day].filter((slot) => !occupiedSlots.has(slot) && isSlotBookableAtTime(date, slot, now)),
+      availableSlots,
+      bookedSlots,
+      slotDetails,
+      bookingMode: settings.bookingMode,
+      maxPerSlot: settings.maxPerSlot,
       consultationFee: doctor.consultationFee,
       isOnLeave: false,
     });

@@ -2,7 +2,15 @@ export const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'
 
 export type WeekDay = (typeof WEEK_DAYS)[number];
 export type WeeklySchedule = Record<WeekDay, string[]>;
+export type BookingMode = 'AUTO' | 'MANUAL';
 export const CLINIC_TIME_ZONE = 'Asia/Dhaka';
+export const DEFAULT_MAX_PER_SLOT = 8;
+
+export interface DoctorBookingSettings {
+  onLeave: boolean;
+  bookingMode: BookingMode;
+  maxPerSlot: number;
+}
 
 export function currentClinicDate(date = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -69,10 +77,41 @@ export function isDoctorOnLeave(timeSlots?: string | null): boolean {
   }
 }
 
-export function serializeDoctorSchedule(schedule: WeeklySchedule, onLeave = false): string {
+export function getDoctorBookingSettings(timeSlots?: string | null): DoctorBookingSettings {
+  const defaults: DoctorBookingSettings = {
+    onLeave: false,
+    bookingMode: 'AUTO',
+    maxPerSlot: DEFAULT_MAX_PER_SLOT,
+  };
+  if (!timeSlots) return defaults;
+  try {
+    const parsed = JSON.parse(timeSlots);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults;
+    const rawMax = Number(parsed._maxPerSlot);
+    const maxPerSlot = Number.isFinite(rawMax) && rawMax >= 1 && rawMax <= 30 ? Math.floor(rawMax) : DEFAULT_MAX_PER_SLOT;
+    return {
+      onLeave: parsed._onLeave === true,
+      bookingMode: parsed._bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO',
+      maxPerSlot,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function serializeDoctorSchedule(
+  schedule: WeeklySchedule,
+  options: boolean | Partial<DoctorBookingSettings> = false
+): string {
+  const opts: Partial<DoctorBookingSettings> =
+    typeof options === 'boolean' ? { onLeave: options } : options;
+  const rawMax = Number(opts.maxPerSlot);
+  const maxPerSlot = Number.isFinite(rawMax) && rawMax >= 1 && rawMax <= 30 ? Math.floor(rawMax) : DEFAULT_MAX_PER_SLOT;
   return JSON.stringify({
     ...schedule,
-    _onLeave: Boolean(onLeave),
+    _onLeave: Boolean(opts.onLeave),
+    _bookingMode: opts.bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO',
+    _maxPerSlot: maxPerSlot,
   });
 }
 
@@ -82,12 +121,45 @@ export function availableDayNames(schedule: WeeklySchedule): WeekDay[] {
 
 export const SLOT_DURATION_MINUTES = 60;
 
+export interface ParsedSlotToken {
+  baseSlot: string;
+  serialNumber: number | null;
+  statusTag: 'DECLINED' | 'CANCELLED' | null;
+}
+
 /**
- * Parses an appointment date (`YYYY-MM-DD`) and slot label (`10:00 AM`) in `Asia/Dhaka` (`+06:00`).
+ * Parses stored slot labels like `"05:00 PM"`, `"05:00 PM #3"`, or `"05:00 PM #2 (Cancelled-a1b2)"`.
+ */
+export function parseSlotTokenLabel(timeSlot: string): ParsedSlotToken {
+  const raw = (timeSlot || '').trim();
+  const statusTag = raw.includes('(Cancelled-')
+    ? 'CANCELLED'
+    : raw.includes('(Declined-')
+      ? 'DECLINED'
+      : null;
+  const stripped = raw.replace(/\s*\((Declined|Cancelled)-[^)]+\)/g, '').trim();
+  const serialMatch = stripped.match(/^(.*?)\s*#(\d+)$/);
+  if (serialMatch) {
+    return {
+      baseSlot: serialMatch[1].trim(),
+      serialNumber: Number(serialMatch[2]),
+      statusTag,
+    };
+  }
+  return {
+    baseSlot: stripped,
+    serialNumber: null,
+    statusTag,
+  };
+}
+
+/**
+ * Parses an appointment date (`YYYY-MM-DD`) and slot label (`10:00 AM` or `10:00 AM #2`) in `Asia/Dhaka` (`+06:00`).
  */
 export function parseAppointmentSlotDateTime(dateStr: string, timeSlot: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-  const match = timeSlot.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  const { baseSlot } = parseSlotTokenLabel(timeSlot);
+  const match = baseSlot.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   if (!match) return null;
 
   let hour = Number(match[1]) % 12;
@@ -102,12 +174,24 @@ export function parseAppointmentSlotDateTime(dateStr: string, timeSlot: string):
 
 export type ConsultationAccessCode =
   | 'LIVE_WINDOW'
+  | 'IN_QUEUE_WAIT'
   | 'PENDING_APPROVAL'
   | 'DOCTOR_ON_LEAVE'
   | 'TOO_EARLY'
   | 'EXPIRED'
+  | 'COMPLETED'
   | 'CANCELLED'
   | 'INVALID_SLOT';
+
+export interface ConsultationQueueContext {
+  isDoctor?: boolean;
+  mySerial?: number | null;
+  nowServingSerial?: number | null;
+  patientsAhead?: number;
+  isMyTurn?: boolean;
+  isHeld?: boolean;
+  extendedMinutes?: number;
+}
 
 export interface ConsultationAccessStatus {
   code: ConsultationAccessCode;
@@ -137,11 +221,15 @@ export function getConsultationAccessStatus(
   doctorTimeSlotsJson?: string | null,
   status = 'CONFIRMED',
   slotDurationMinutes = SLOT_DURATION_MINUTES,
-  now = new Date()
+  now = new Date(),
+  queueCtx?: ConsultationQueueContext
 ): ConsultationAccessStatus {
   const doctorOnLeave = isDoctorOnLeave(doctorTimeSlotsJson);
-  const start = parseAppointmentSlotDateTime(appointmentDate, timeSlot);
-  const end = start ? new Date(start.getTime() + slotDurationMinutes * 60_000) : null;
+  const { baseSlot, serialNumber } = parseSlotTokenLabel(timeSlot);
+  const effectiveSerial = queueCtx?.mySerial ?? serialNumber;
+  const extraMins = queueCtx?.extendedMinutes && queueCtx.extendedMinutes > 0 ? queueCtx.extendedMinutes : 0;
+  const start = parseAppointmentSlotDateTime(appointmentDate, baseSlot);
+  const end = start ? new Date(start.getTime() + (slotDurationMinutes + extraMins) * 60_000) : null;
   const startsAtIso = start ? start.toISOString() : null;
   const endsAtIso = end ? end.toISOString() : null;
 
@@ -158,6 +246,19 @@ export function getConsultationAccessStatus(
     };
   }
 
+  if (status === 'COMPLETED') {
+    return {
+      code: 'COMPLETED',
+      canJoin: false,
+      doctorOnLeave,
+      startsAtIso,
+      endsAtIso,
+      countdownText: 'Completed',
+      headline: 'Consultation Completed',
+      message: 'এই কনসালটেশনটি সম্পন্ন হয়েছে। প্রেসক্রিপশন ও ৭ দিনের ফলো-আপ চ্যাট ব্যবহার করুন।',
+    };
+  }
+
   if (status === 'PENDING') {
     return {
       code: 'PENDING_APPROVAL',
@@ -167,7 +268,7 @@ export function getConsultationAccessStatus(
       endsAtIso,
       countdownText: 'Awaiting Confirmation',
       headline: 'ডাক্তারের কনফার্মেশনের জন্য অপেক্ষমান',
-      message: `আপনার বুকিং রিকোয়েস্ট, প্রোফাইল ও পূর্বের প্রেসক্রিপশন ডাক্তারের কাছে পাঠানো হয়েছে। ডাক্তার দেখে কনফার্ম করলে ${appointmentDate} (${timeSlot})-এ কল চালু হবে।`,
+      message: `আপনার বুকিং রিকোয়েস্ট, প্রোফাইল ও পূর্বের প্রেসক্রিপশন ডাক্তারের কাছে পাঠানো হয়েছে। ডাক্তার দেখে কনফার্ম করলে ${appointmentDate} (${baseSlot})-এ কল চালু হবে।`,
     };
   }
 
@@ -180,7 +281,7 @@ export function getConsultationAccessStatus(
       endsAtIso,
       countdownText: '',
       headline: 'ডাক্তার ছুটিতে (On Leave) আছেন',
-      message: `ডাক্তার বর্তমানে ছুটিতে আছেন, তাই ${appointmentDate} (${timeSlot})-এর ভিডিও কল ও চ্যাট সাময়িকভাবে বন্ধ আছে।`,
+      message: `ডাক্তার বর্তমানে ছুটিতে আছেন, তাই ${appointmentDate} (${baseSlot})-এর ভিডিও কল ও চ্যাট সাময়িকভাবে বন্ধ আছে।`,
     };
   }
 
@@ -200,6 +301,7 @@ export function getConsultationAccessStatus(
   const nowMs = now.getTime();
   if (nowMs < start.getTime()) {
     const countdown = formatRemainingDuration(start.getTime() - nowMs);
+    const tokenNote = effectiveSerial ? ` (Token #${effectiveSerial})` : '';
     return {
       code: 'TOO_EARLY',
       canJoin: false,
@@ -207,12 +309,32 @@ export function getConsultationAccessStatus(
       startsAtIso,
       endsAtIso,
       countdownText: `Starts in ${countdown}`,
-      headline: `${timeSlot}-এ জয়েন করুন`,
-      message: `ভিডিও কল ও চ্যাট শুধুমাত্র নির্ধারিত সময়ে (${appointmentDate}, ${timeSlot}) চালু হবে।`,
+      headline: `${baseSlot}-এ সেশন শুরু হবে${tokenNote}`,
+      message: `ভিডিও কল ও চ্যাট নির্ধারিত সময়ে (${appointmentDate}, ${baseSlot})${tokenNote} চালু হবে।`,
     };
   }
 
+  // If queue turn hasn't reached this patient yet (and caller is Patient, not Doctor, and session isn't expired)
+  const queueLockedForPatient =
+    !queueCtx?.isDoctor &&
+    queueCtx !== undefined &&
+    queueCtx.isMyTurn === false;
+
   if (nowMs > end.getTime()) {
+    // Allow patient who is CURRENTLY being served right now to finish cleanly without sudden cutoff
+    if (queueCtx?.isMyTurn && queueCtx.nowServingSerial === effectiveSerial) {
+      const tokenStr = effectiveSerial ? ` · Token #${effectiveSerial}` : '';
+      return {
+        code: 'LIVE_WINDOW',
+        canJoin: true,
+        doctorOnLeave: false,
+        startsAtIso,
+        endsAtIso,
+        countdownText: 'Active Call',
+        headline: `চলমান কল${tokenStr}`,
+        message: 'ডাক্তার এই কলটি চালু রেখেছেন।',
+      };
+    }
     return {
       code: 'EXPIRED',
       canJoin: false,
@@ -221,11 +343,31 @@ export function getConsultationAccessStatus(
       endsAtIso,
       countdownText: 'Ended',
       headline: 'নির্ধারিত সময় শেষ হয়েছে',
-      message: `${appointmentDate}, ${timeSlot}-এর স্লট শেষ হয়ে গেছে। কথা বলতে নতুন অ্যাভেইলেবল স্লট বুক করুন।`,
+      message: `${appointmentDate}, ${baseSlot}-এর স্লট শেষ হয়ে গেছে। নতুন স্লট বুক করুন অথবা ডাক্তার সেশন এক্সটেন্ড করলে অপেক্ষা করুন।`,
+    };
+  }
+
+  if (queueLockedForPatient) {
+    const nowServing = queueCtx?.nowServingSerial ? `#${queueCtx.nowServingSerial}` : 'Next';
+    const myTok = effectiveSerial ? `#${effectiveSerial}` : '#';
+    const ahead = queueCtx?.patientsAhead ?? 1;
+    const heldMsg = queueCtx?.isHeld
+      ? 'আপনাকে সাময়িক Hold-এ রাখা হয়েছে—ডাক্তার পুনরায় কল করলে সাথে সাথেই জয়েন করতে পারবেন।'
+      : `আপনার আগে ${ahead} জন রোগী আছেন। ডাক্তার কল করলেই সাথে সাথে জয়েন বাটন চালু হবে!`;
+    return {
+      code: 'IN_QUEUE_WAIT',
+      canJoin: false,
+      doctorOnLeave: false,
+      startsAtIso,
+      endsAtIso,
+      countdownText: queueCtx?.isHeld ? 'On Hold' : `Serving ${nowServing}`,
+      headline: `ওয়েটিং রুম · এখন দেখছেন Token ${nowServing} (আপনার Token ${myTok})`,
+      message: heldMsg,
     };
   }
 
   const left = formatRemainingDuration(end.getTime() - nowMs);
+  const tokenPrefix = effectiveSerial ? `Token #${effectiveSerial} · ` : '';
   return {
     code: 'LIVE_WINDOW',
     canJoin: true,
@@ -233,14 +375,15 @@ export function getConsultationAccessStatus(
     startsAtIso,
     endsAtIso,
     countdownText: `${left} left`,
-    headline: 'Live Slot Active',
-    message: `এখন আপনার নির্ধারিত স্লট (${timeSlot}) চলছে।`,
+    headline: queueCtx?.isMyTurn ? `${tokenPrefix}আপনার পালা! ডাক্তার কল করছেন` : 'Live Slot Active',
+    message: queueCtx?.isMyTurn
+      ? `এখন আপনার পালা (${baseSlot}, Token #${effectiveSerial})। সরাসরি ভিডিও কলে কথা বলুন।`
+      : `এখন আপনার নির্ধারিত স্লট (${baseSlot}) চলছে।`,
   };
 }
 
 export function isSlotBookableAtTime(dateStr: string, timeSlot: string, now = new Date()): boolean {
   const start = parseAppointmentSlotDateTime(dateStr, timeSlot);
   if (!start) return false;
-  // A slot remains bookable until the end of its window (or past slots on today's date are filtered out)
   return start.getTime() + SLOT_DURATION_MINUTES * 60_000 > now.getTime();
 }
