@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { isDoctorOnLeave, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { isDoctorOnLeave, isSlotBookableAtTime, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,8 +34,9 @@ export async function GET(req: Request) {
     });
     const schedule = parseDoctorSchedule(doctor.timeSlots, doctor.availableDays);
     const occupiedSlots = new Set(appointments.map((appointment) => appointment.timeSlot));
+    const now = new Date();
     return NextResponse.json({
-      availableSlots: schedule[day].filter((slot) => !occupiedSlots.has(slot)),
+      availableSlots: schedule[day].filter((slot) => !occupiedSlots.has(slot) && isSlotBookableAtTime(date, slot, now)),
       consultationFee: doctor.consultationFee,
       isOnLeave: false,
     });

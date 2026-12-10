@@ -28,6 +28,7 @@ import {
 import { DoctorProfileData, UserSession } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
+import { writeCachedUser } from '@/lib/client-auth-cache';
 
 export default function AdminPortalPage() {
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
@@ -53,7 +54,7 @@ export default function AdminPortalPage() {
 
       if (userData.user) {
         setCurrentUser(userData.user);
-        sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
+        writeCachedUser(userData.user);
       }
       if (docsData.doctors) {
         setDoctors(docsData.doctors);

@@ -9,6 +9,7 @@ import {
   WEEK_DAYS,
   WeeklySchedule,
 } from '@/lib/doctor-schedule';
+import { isHeicImageDataUrl, normalizeBrowserImageDataUrl } from '@/lib/image-normalize';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,11 @@ function isValidImageInput(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed) return false;
-  return /^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed) || /^https?:\/\/\S+$/i.test(trimmed);
+  return (
+    /^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed) ||
+    isHeicImageDataUrl(trimmed) ||
+    /^https?:\/\/\S+$/i.test(trimmed)
+  );
 }
 
 async function buildPrivateDoctorProfileResponse(doctorId: string, userId: string) {
@@ -53,6 +58,29 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
 
   if (!profile) return null;
 
+  let resolvedAvatar = profile.user.avatar || '';
+  if (resolvedAvatar && isHeicImageDataUrl(resolvedAvatar)) {
+    const converted = await normalizeBrowserImageDataUrl(resolvedAvatar);
+    if (converted !== resolvedAvatar) {
+      resolvedAvatar = converted;
+      await prisma.user.update({ where: { id: userId }, data: { avatar: converted } }).catch(() => {});
+    }
+  }
+
+  let resolvedSignature = signatureDoc?.fileUrl || '';
+  if (resolvedSignature && isHeicImageDataUrl(resolvedSignature)) {
+    const convertedSig = await normalizeBrowserImageDataUrl(resolvedSignature);
+    if (convertedSig !== resolvedSignature) {
+      resolvedSignature = convertedSig;
+      await prisma.medicalDocument
+        .updateMany({
+          where: { userId, category: 'DOCTOR_SIGNATURE' },
+          data: { fileUrl: convertedSig, fileType: 'image/jpeg', fileSize: convertedSig.length },
+        })
+        .catch(() => {});
+    }
+  }
+
   const confirmedAppointments = appointments.filter((a) => a.status === 'CONFIRMED').length;
   const completedAppointments = appointments.filter((a) => a.status === 'COMPLETED').length;
   const paidAppointments = appointments.filter((a) => a.isPaid && a.status !== 'CANCELLED').length;
@@ -66,7 +94,7 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     name: profile.user.name,
     email: profile.user.email,
     phone: profile.user.phone || '',
-    avatar: profile.user.avatar || '',
+    avatar: resolvedAvatar,
     bmdcRegNum: profile.bmdcRegNum,
     verificationStatus: profile.verificationStatus,
     verificationNotes: profile.verificationNotes || '',
@@ -81,7 +109,7 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     totalReviews: profile.totalReviews,
     isOnLeave: isDoctorOnLeave(profile.timeSlots),
     schedule: parseDoctorSchedule(profile.timeSlots, profile.availableDays),
-    signatureUrl: signatureDoc?.fileUrl || '',
+    signatureUrl: resolvedSignature,
     analytics: {
       totalAppointments: appointments.length,
       confirmedAppointments,
@@ -188,7 +216,7 @@ export async function PUT(req: Request) {
       if (body.avatar === '' || body.avatar === null) {
         userUpdateData.avatar = null;
       } else if (isValidImageInput(body.avatar)) {
-        userUpdateData.avatar = body.avatar.trim();
+        userUpdateData.avatar = await normalizeBrowserImageDataUrl(body.avatar.trim());
       } else {
         return NextResponse.json({ error: 'Provide a valid image file or URL.' }, { status: 400 });
       }
@@ -286,7 +314,7 @@ export async function PUT(req: Request) {
           where: { userId: user.id, category: 'DOCTOR_SIGNATURE' },
         });
       } else if (isValidImageInput(body.signatureUrl)) {
-        const trimmedSig = body.signatureUrl.trim();
+        const trimmedSig = await normalizeBrowserImageDataUrl(body.signatureUrl.trim());
         const existingSig = await prisma.medicalDocument.findFirst({
           where: { userId: user.id, category: 'DOCTOR_SIGNATURE' },
           select: { id: true },

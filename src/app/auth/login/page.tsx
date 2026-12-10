@@ -10,6 +10,7 @@ import {
   SavedLoginEmail,
   saveLoginEmail,
 } from '@/lib/saved-emails';
+import { writeCachedUser } from '@/lib/client-auth-cache';
 
 function LoginFormContent() {
   const router = useRouter();
@@ -104,18 +105,26 @@ function LoginFormContent() {
 
       if (data.user) {
         setSavedEmails(saveLoginEmail(data.user.email || email, data.user.role || selectedRole));
-        sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+        writeCachedUser(data.user);
         window.dispatchEvent(new Event('aura_auth_change'));
 
         // Pre-warm dashboard / admin caches in parallel with route transition
         if (data.user.role === 'ADMIN') {
           void fetch('/api/admin/doctors')
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => d?.doctors && sessionStorage.setItem('aura_admin_doctors', JSON.stringify(d.doctors)))
+            .then((d) => {
+              if (d?.doctors) {
+                try { sessionStorage.setItem('aura_admin_doctors', JSON.stringify(d.doctors)); } catch {}
+              }
+            })
             .catch(() => {});
           void fetch('/api/admin/analytics')
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => d && sessionStorage.setItem('aura_admin_analytics', JSON.stringify(d)))
+            .then((d) => {
+              if (d) {
+                try { sessionStorage.setItem('aura_admin_analytics', JSON.stringify(d)); } catch {}
+              }
+            })
             .catch(() => {});
         } else {
           void fetch('/api/appointments')
@@ -123,18 +132,26 @@ function LoginFormContent() {
             .then((d) => {
               if (d?.appointments) {
                 const key = data.user.role === 'PATIENT' ? 'aura_cached_appointments_SELF' : 'aura_cached_appointments';
-                sessionStorage.setItem(key, JSON.stringify(d.appointments));
+                try { sessionStorage.setItem(key, JSON.stringify(d.appointments)); } catch {}
               }
             })
             .catch(() => {});
           if (data.user.role === 'PATIENT') {
             void fetch('/api/vitals')
               .then((r) => (r.ok ? r.json() : null))
-              .then((d) => d?.vitals && sessionStorage.setItem('aura_cached_vitals_SELF', JSON.stringify(d.vitals)))
+              .then((d) => {
+                if (d?.vitals) {
+                  try { sessionStorage.setItem('aura_cached_vitals_SELF', JSON.stringify(d.vitals)); } catch {}
+                }
+              })
               .catch(() => {});
             void fetch('/api/vault')
               .then((r) => (r.ok ? r.json() : null))
-              .then((d) => d?.documents && sessionStorage.setItem('aura_cached_vault_SELF', JSON.stringify(d.documents)))
+              .then((d) => {
+                if (d?.documents) {
+                  try { sessionStorage.setItem('aura_cached_vault_SELF', JSON.stringify(d.documents)); } catch {}
+                }
+              })
               .catch(() => {});
           }
         }

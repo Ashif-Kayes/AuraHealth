@@ -316,8 +316,14 @@ function DoctorsContent() {
                   <div className="flex items-center gap-3">
                     <img
                       src={doc.user?.avatar || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200'}
-                      alt={doc.user?.name}
-                      className="w-14 h-14 rounded-2xl object-cover border border-emerald-500/30"
+                      alt={doc.user?.name || 'Doctor'}
+                      onError={(e) => {
+                        const fallback = 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200';
+                        if (e.currentTarget.src !== fallback) {
+                          e.currentTarget.src = fallback;
+                        }
+                      }}
+                      className="w-14 h-14 rounded-2xl object-cover border border-emerald-500/30 bg-slate-900 shrink-0"
                     />
                     <div>
                       <div className="flex items-center gap-1.5">

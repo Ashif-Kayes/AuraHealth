@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { getConsultationAccessStatus } from '@/lib/doctor-schedule';
 
 export interface StoredConsultMessage {
   id: string;
@@ -35,9 +36,17 @@ async function authorizeParticipant(appointmentId: string) {
       id: true,
       patientId: true,
       doctorId: true,
+      appointmentDate: true,
+      timeSlot: true,
+      status: true,
       doctorPeerId: true,
       patientPeerId: true,
       consultChatJson: true,
+      doctor: {
+        select: {
+          timeSlots: true,
+        },
+      },
     },
   });
 
@@ -52,7 +61,14 @@ async function authorizeParticipant(appointmentId: string) {
     return { ok: false as const, status: 403, error: 'Forbidden' };
   }
 
-  return { ok: true as const, user, appointment, isDoctor };
+  const access = getConsultationAccessStatus(
+    appointment.appointmentDate,
+    appointment.timeSlot,
+    appointment.doctor?.timeSlots,
+    appointment.status
+  );
+
+  return { ok: true as const, user, appointment, isDoctor, access };
 }
 
 export async function GET(
@@ -65,14 +81,15 @@ export async function GET(
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { appointment, isDoctor } = auth;
+    const { appointment, isDoctor, access } = auth;
     const otherPeerId = isDoctor ? appointment.patientPeerId : appointment.doctorPeerId;
 
     return NextResponse.json({
-      doctorPeerId: appointment.doctorPeerId,
-      patientPeerId: appointment.patientPeerId,
-      otherPeerId: otherPeerId || null,
+      doctorPeerId: access.canJoin ? appointment.doctorPeerId : null,
+      patientPeerId: access.canJoin ? appointment.patientPeerId : null,
+      otherPeerId: access.canJoin ? otherPeerId || null : null,
       messages: parseChatMessages(appointment.consultChatJson),
+      access,
     });
   } catch (err) {
     console.error('Consult signal GET error:', err);
@@ -90,8 +107,12 @@ export async function POST(
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { user, appointment, isDoctor } = auth;
+    const { user, appointment, isDoctor, access } = auth;
     const body = await req.json().catch(() => ({}));
+
+    if (!access.canJoin && body.clearPeerId !== true) {
+      return NextResponse.json({ error: access.message, access }, { status: 403 });
+    }
 
     const updateData: {
       doctorPeerId?: string | null;
@@ -152,10 +173,11 @@ export async function POST(
     const otherPeerId = isDoctor ? updated.patientPeerId : updated.doctorPeerId;
 
     return NextResponse.json({
-      doctorPeerId: updated.doctorPeerId,
-      patientPeerId: updated.patientPeerId,
-      otherPeerId: otherPeerId || null,
+      doctorPeerId: access.canJoin ? updated.doctorPeerId : null,
+      patientPeerId: access.canJoin ? updated.patientPeerId : null,
+      otherPeerId: access.canJoin ? otherPeerId || null : null,
       messages: parseChatMessages(updated.consultChatJson),
+      access,
     });
   } catch (err) {
     console.error('Consult signal POST error:', err);

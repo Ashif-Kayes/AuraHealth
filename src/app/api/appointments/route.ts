@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { currentClinicDate, isDoctorOnLeave, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { currentClinicDate, isDoctorOnLeave, isSlotBookableAtTime, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 import { resolveOwnedFamilyMemberId } from '@/lib/family-server';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -27,6 +27,15 @@ export async function GET(req: Request) {
         include: {
           patient: {
             select: { id: true, name: true, email: true, phone: true, avatar: true },
+          },
+          doctor: {
+            select: {
+              id: true,
+              specialization: true,
+              timeSlots: true,
+              availableDays: true,
+              user: { select: { name: true } },
+            },
           },
           familyMember: {
             select: {
@@ -60,7 +69,7 @@ export async function GET(req: Request) {
           doctor: {
             include: {
               user: {
-                select: { name: true, email: true, avatar: true },
+                select: { name: true, avatar: true },
               },
             },
           },
@@ -152,6 +161,12 @@ export async function POST(req: Request) {
     if (!schedule[appointmentDay].includes(timeSlot.trim())) {
       return NextResponse.json(
         { error: `That time is not available on ${appointmentDay}. Please choose an available slot.` },
+        { status: 400 }
+      );
+    }
+    if (!isSlotBookableAtTime(appointmentDate, timeSlot)) {
+      return NextResponse.json(
+        { error: 'That time slot has already ended. Please choose an upcoming time slot.' },
         { status: 400 }
       );
     }

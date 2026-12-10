@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { HeartPulse, UserCheck, Pill, FileText, ShieldCheck, PlusCircle, Users } from 'lucide-react';
 import { UserSession } from '@/lib/types';
+import { readCachedUser, writeCachedUser } from '@/lib/client-auth-cache';
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -18,11 +19,7 @@ export default function BottomNav() {
 
   useEffect(() => {
     const syncAuth = () => {
-      try {
-        const cached = sessionStorage.getItem('aura_cached_user');
-        if (cached) setUser(JSON.parse(cached));
-        else setUser(null);
-      } catch (e) {}
+      setUser(readCachedUser());
     };
 
     // 0ms instant hydrate from cache
@@ -33,7 +30,7 @@ export default function BottomNav() {
       .then((data) => {
         if (data.user) {
           setUser(data.user);
-          sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+          writeCachedUser(data.user);
         } else {
           setUser(null);
         }

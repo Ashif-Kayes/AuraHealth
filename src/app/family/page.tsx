@@ -327,118 +327,81 @@ export default function FamilyCareHubPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
-        <BackButton label="Back to Dashboard" href="/dashboard" />
+        <BackButton label="Dashboard" href="/dashboard" />
       </div>
 
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-6 sm:p-7 rounded-3xl glass-card border border-cyan-500/20 bg-slate-900/60">
+      {/* Clean Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
         <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="text-xs font-semibold text-cyan-400 uppercase tracking-wider">
-              Caregiver & Multi-Profile Suite
-            </span>
-            <span className="px-2 py-0.5 text-[10px] rounded-full bg-teal-500/20 text-teal-300 font-bold border border-teal-500/30">
-              {members.length + 1} Active Profiles
+          <div className="flex items-center gap-2.5">
+            <Users className="w-6 h-6 text-cyan-400 shrink-0" />
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+              Family Profiles
+            </h1>
+            <span className="px-2.5 py-0.5 text-[11px] rounded-full bg-cyan-500/15 text-cyan-300 font-bold border border-cyan-500/30">
+              {members.length + 1}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-            <Users className="w-7 h-7 text-cyan-400 shrink-0" />
-            <span>Family Care Hub (পরিবার হেলথ হাব)</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
-            একই একাউন্ট থেকে আপনার বাবা-মা, সন্তান বা পরিবারের সবার প্রেশার/সুগার, প্রেসক্রিপশন, ওষুধের রুটিন এবং ডাক্তারের অ্যাপয়েন্টমেন্ট আলাদাভাবে পরিচালনা করুন।
-          </p>
+          <p className="text-xs text-slate-400 mt-1">Switch or manage health profiles for you and your family.</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            onClick={openCreateModal}
-            className="flex items-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-gradient-to-r from-teal-400 via-cyan-400 to-emerald-400 text-slate-950 hover:brightness-110 shadow-xl shadow-cyan-500/20 transition-all active:scale-95 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>পরিবারের সদস্য যোগ করুন</span>
-          </button>
-        </div>
+        <button
+          onClick={openCreateModal}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-teal-400 via-cyan-400 to-emerald-400 text-slate-950 hover:brightness-110 shadow-lg shadow-cyan-500/20 transition-all active:scale-95 cursor-pointer shrink-0"
+        >
+          <Plus className="w-4 h-4 stroke-[2.5]" />
+          <span>Add Member</span>
+        </button>
       </div>
 
       {/* Toast Confirmation */}
       {toast && (
-        <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs sm:text-sm font-semibold flex items-center gap-2.5 animate-fade-in">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs sm:text-sm font-semibold flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
-      {/* Caregiver Adherence Alert Banner */}
+      {/* Overdue Medications Alert */}
       {caregiverAlerts.length > 0 && (
-        <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-amber-950/60 via-rose-950/40 to-slate-900/90 border border-amber-500/40 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5 animate-pulse" />
-              </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-white">
-                  কেয়ারগিভার মেডিকেশন অ্যালার্ট ({caregiverAlerts.length} টি বকেয়া ডোজ)
-                </h2>
-                <p className="text-[11px] text-amber-200/80">
-                  আজ নির্ধারিত সময়ের নিচের ওষুধগুলো এখনো &quot;Taken&quot; মার্ক করা হয়নি — এখান থেকেই সরাসরি কনফার্ম করুন:
-                </p>
-              </div>
-            </div>
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-950/50 via-rose-950/35 to-slate-900/90 border border-amber-500/35 space-y-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
+            <h2 className="text-xs sm:text-sm font-extrabold text-white">
+              Due Medications ({caregiverAlerts.length})
+            </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {caregiverAlerts.map((item) => (
               <div
                 key={item.med.id}
-                className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-950/70 border border-amber-500/25"
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/70 border border-amber-500/20"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-xs font-extrabold text-white truncate">{item.ownerName}</span>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
                       {item.relationship}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300 mt-0.5 truncate">
-                    <strong className="text-cyan-300">{item.med.medicineName}</strong> ({item.med.dosage}) &bull; {item.med.timing} ({item.med.timeString})
+                    <strong className="text-cyan-300">{item.med.medicineName}</strong> ({item.med.dosage}) · {item.med.timeString}
                   </p>
                 </div>
                 <button
                   onClick={() => handleQuickMarkTaken(item.med.id, item.med.medicineName, item.ownerName)}
                   disabled={markingMedId === item.med.id}
-                  className="px-3 py-2 rounded-xl text-[11px] font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all active:scale-95 cursor-pointer shrink-0 disabled:opacity-50 flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all cursor-pointer shrink-0 disabled:opacity-50 flex items-center gap-1"
                 >
                   <Check className="w-3.5 h-3.5" />
-                  <span>{markingMedId === item.med.id ? '...' : 'নিয়েছেন'}</span>
+                  <span>{markingMedId === item.med.id ? '...' : 'Taken'}</span>
                 </button>
               </div>
             ))}
           </div>
         </div>
       )}
-
-      {/* Active Profile Indicator */}
-      <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-300">
-          <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span>
-            বর্তমানে ড্যাশবোর্ড, পিল-বক্স, ভাইটাল ও ডাক্তার বুকিং চলছে:{' '}
-            <strong className="text-white">
-              {activeProfile ? `${activeProfile.name} (${activeProfile.relationship})` : `${user?.name || 'আপনার'} (নিজস্ব প্রোফাইল)`}
-            </strong>
-          </span>
-        </div>
-        <Link
-          href="/dashboard"
-          prefetch={true}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/30 transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
-        >
-          <span>ড্যাশবোর্ডে যান</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
 
       {/* Profiles Grid: Primary User + All Family Members */}
       {loading ? (
@@ -469,7 +432,7 @@ export default function FamilyCareHubPage() {
                       )}
                     </div>
                     <span className="text-xs text-emerald-400 font-semibold block">
-                      নিজস্ব মূল একাউন্ট (Primary Guardian)
+                      Self Profile
                     </span>
                   </div>
                 </div>
@@ -681,17 +644,12 @@ export default function FamilyCareHubPage() {
           {/* Empty Add Card */}
           <button
             onClick={openCreateModal}
-            className="p-6 rounded-3xl border-2 border-dashed border-cyan-500/30 hover:border-cyan-400/70 bg-cyan-950/10 hover:bg-cyan-950/20 transition-all flex flex-col items-center justify-center text-center gap-3 min-h-[260px] cursor-pointer active:scale-98 group"
+            className="p-6 rounded-3xl border-2 border-dashed border-cyan-500/25 hover:border-cyan-400/60 bg-cyan-950/10 hover:bg-cyan-950/20 transition-all flex flex-col items-center justify-center text-center gap-2.5 min-h-[240px] cursor-pointer group"
           >
-            <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Plus className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-2xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Plus className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">নতুন ফ্যামিলি মেম্বার যোগ করুন</h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-[220px]">
-                মা, বাবা, সন্তান বা পরিবারের অন্য কারো আলাদা প্রোফাইল তৈরি করুন
-              </p>
-            </div>
+            <h3 className="text-sm font-bold text-white">Add Family Member</h3>
           </button>
         </div>
       )}
@@ -703,11 +661,8 @@ export default function FamilyCareHubPage() {
             <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-slate-900/60">
               <div>
                 <h3 className="text-base font-extrabold text-white">
-                  {editing ? 'ফ্যামিলি মেম্বার প্রোফাইল এডিট করুন' : 'নতুন ফ্যামিলি মেম্বার যোগ করুন'}
+                  {editing ? 'Edit Member Profile' : 'Add Family Member'}
                 </h3>
-                <p className="text-[11px] text-slate-400">
-                  এই প্রোফাইলের জন্য আলাদা ড্যাশবোর্ড, পিল-বক্স ও ডাক্তার বুকিং সংরক্ষিত থাকবে।
-                </p>
               </div>
               <button
                 onClick={() => setModalOpen(false)}

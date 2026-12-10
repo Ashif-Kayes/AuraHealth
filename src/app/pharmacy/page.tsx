@@ -38,6 +38,7 @@ import {
   PrescriptionData,
   UserSession,
 } from '@/lib/types';
+import { writeCachedUser } from '@/lib/client-auth-cache';
 
 // 0ms In-Memory Client Cache for Instant UI Switches
 const CLIENT_COMPARE_CACHE = new Map<string, any>();
@@ -148,7 +149,7 @@ function PharmacyContent() {
           setUser(userData.user);
           setPatientName(userData.user.name || '');
           if (userData.user.phone) setPatientPhone(userData.user.phone);
-          sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
+          writeCachedUser(userData.user);
         }
 
         if (medData.medicines) {

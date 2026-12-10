@@ -20,6 +20,7 @@ import PrescriptionPdfModal from '@/components/PrescriptionPdfModal';
 import { ActiveFamilyProfile, PrescriptionData, UserSession } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
+import { writeCachedUser } from '@/lib/client-auth-cache';
 import {
   appendFamilyQueryParam,
   FAMILY_PROFILE_CHANGE_EVENT,
@@ -91,7 +92,7 @@ export default function PrescriptionsPage() {
           const currentUser: UserSession | null = userData.user || null;
           if (currentUser) {
             setUser(currentUser);
-            sessionStorage.setItem('aura_cached_user', JSON.stringify(currentUser));
+            writeCachedUser(currentUser);
           }
           const rxUrl =
             currentUser?.role === 'PATIENT'

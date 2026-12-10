@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { isDoctorOnLeave } from '@/lib/doctor-schedule';
+import { isHeicImageDataUrl, normalizeBrowserImageDataUrl } from '@/lib/image-normalize';
 
 export async function GET(req: Request) {
   try {
@@ -71,10 +72,26 @@ export async function GET(req: Request) {
       orderBy: { rating: 'desc' },
     });
 
-    const doctors = rawDoctors.map((doc) => ({
-      ...doc,
-      isOnLeave: isDoctorOnLeave(doc.timeSlots),
-    }));
+    const doctors = await Promise.all(
+      rawDoctors.map(async (doc) => {
+        let avatar = doc.user.avatar;
+        if (avatar && isHeicImageDataUrl(avatar)) {
+          const converted = await normalizeBrowserImageDataUrl(avatar);
+          if (converted !== avatar) {
+            avatar = converted;
+            await prisma.user.update({ where: { id: doc.user.id }, data: { avatar: converted } }).catch(() => {});
+          }
+        }
+        return {
+          ...doc,
+          user: {
+            ...doc.user,
+            avatar,
+          },
+          isOnLeave: isDoctorOnLeave(doc.timeSlots),
+        };
+      })
+    );
 
     return NextResponse.json({ doctors });
   } catch (error: any) {

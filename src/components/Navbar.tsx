@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { ActiveFamilyProfile, FamilyMemberData, UserSession } from '@/lib/types';
 import DigitalMedicalIdModal from '@/components/DigitalMedicalIdModal';
+import { readCachedUser, writeCachedUser } from '@/lib/client-auth-cache';
 import {
   FAMILY_PROFILE_CHANGE_EVENT,
   getActiveFamilyProfile,
@@ -43,6 +44,7 @@ export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [familyMembers, setFamilyMembers] = useState<FamilyMemberData[]>([]);
   const [activeProfile, setActiveProfile] = useState<ActiveFamilyProfile | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -114,11 +116,9 @@ export default function Navbar() {
     }
 
     // Read cached user & family immediately for 0ms initial render
-    const cached = sessionStorage.getItem('aura_cached_user');
-    if (cached) {
-      try {
-        setUser(JSON.parse(cached));
-      } catch (e) {}
+    const cachedUser = readCachedUser();
+    if (cachedUser) {
+      setUser(cachedUser);
     }
     const cachedFamily = sessionStorage.getItem('aura_cached_family');
     if (cachedFamily) {
@@ -149,26 +149,34 @@ export default function Navbar() {
       .then((data) => {
         if (data.user) {
           setUser(data.user);
-          sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
+          setAvatarFailed(false);
+          writeCachedUser(data.user);
           if (data.user.role === 'PATIENT') {
             refreshFamilyMembers();
           }
         } else {
           setUser(null);
-          sessionStorage.removeItem('aura_cached_user');
+          writeCachedUser(null);
         }
       })
       .catch(() => {});
 
     // Listen for custom login/logout events across pages
     const handleAuthChange = () => {
-      const updated = sessionStorage.getItem('aura_cached_user');
-      if (updated) {
-        try {
-          const parsed = JSON.parse(updated);
-          setUser(parsed);
-          if (parsed?.role === 'PATIENT') refreshFamilyMembers();
-        } catch (e) {}
+      const parsed = readCachedUser();
+      if (parsed) {
+        setUser(parsed);
+        setAvatarFailed(false);
+        if (parsed?.role === 'PATIENT') refreshFamilyMembers();
+        fetch('/api/auth/me')
+          .then((res) => res.json())
+          .then((data) => {
+            if (data.user) {
+              setUser(data.user);
+              setAvatarFailed(false);
+            }
+          })
+          .catch(() => {});
       } else {
         setUser(null);
         setFamilyMembers([]);
@@ -232,6 +240,24 @@ export default function Navbar() {
   useEffect(() => {
     setIsNavigating(false);
     setOptimisticPath('');
+    if (pathname !== '/' && !pathname.startsWith('/auth')) {
+      const cached = readCachedUser();
+      if (cached && !user) {
+        setUser(cached);
+      }
+      if (!user) {
+        fetch('/api/auth/me')
+          .then((res) => res.json())
+          .then((data) => {
+            if (data.user) {
+              setUser(data.user);
+              setAvatarFailed(false);
+              writeCachedUser(data.user);
+            }
+          })
+          .catch(() => {});
+      }
+    }
   }, [pathname]);
 
   const handleNavClick = (href: string) => {
@@ -272,6 +298,7 @@ export default function Navbar() {
     } else if (user.role === 'DOCTOR') {
       navLinks = [
         { href: '/dashboard', label: 'Doctor Portal', desc: 'Patient Appointments & Video Consultations', icon: HeartPulse },
+        { href: '/doctor/profile', label: 'Doctor Profile & Schedule', desc: 'Photo, Bio, Fees, Leave & Digital Signature', icon: User },
         { href: '/followup', label: 'Patient Follow-up Chat', desc: '7-Day Free Post-Consultation Chat', icon: MessageSquare },
         { href: '/prescriptions/create', label: 'Write Prescription', desc: 'Create and Issue Digital Rx', icon: PlusCircle },
         { href: '/prescriptions', label: 'Prescriptions', desc: 'View All Patient Prescriptions', icon: FileText },
@@ -542,9 +569,18 @@ export default function Navbar() {
                 </div>
 
                 {/* User Avatar Circle (Desktop/Tablet) */}
-                <div className="hidden sm:flex w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm items-center justify-center shadow-md select-none shrink-0 border border-teal-400/30">
-                  {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
-                </div>
+                {user.avatar && !avatarFailed ? (
+                  <img
+                    src={user.avatar}
+                    alt={user.name || 'Profile'}
+                    onError={() => setAvatarFailed(true)}
+                    className="hidden sm:block w-10 h-10 sm:w-11 sm:h-11 rounded-2xl object-cover shadow-md shrink-0 border border-teal-400/40 bg-slate-900"
+                  />
+                ) : (
+                  <div className="hidden sm:flex w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-black text-sm items-center justify-center shadow-md select-none shrink-0 border border-teal-400/30">
+                    {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                  </div>
+                )}
               </div>
             )}
 
@@ -611,11 +647,20 @@ export default function Navbar() {
               </button>
             </div>
 
-            {/* Patient Info Card inside Drawer */}
+            {/* Patient / Doctor Info Card inside Drawer */}
             <div className="p-4 mx-4 mt-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/5 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-bold text-sm flex items-center justify-center shadow-sm shrink-0">
-                {user.name ? user.name.charAt(0).toUpperCase() : 'P'}
-              </div>
+              {user.avatar && !avatarFailed ? (
+                <img
+                  src={user.avatar}
+                  alt={user.name || 'Profile'}
+                  onError={() => setAvatarFailed(true)}
+                  className="w-10 h-10 rounded-xl object-cover shadow-sm shrink-0 border border-teal-400/30 bg-slate-900"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-teal-500 to-cyan-500 text-slate-950 font-bold text-sm flex items-center justify-center shadow-sm shrink-0">
+                  {user.name ? user.name.charAt(0).toUpperCase() : 'P'}
+                </div>
+              )}
               <div className="flex-1 min-w-0">
                 <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">
                   {user.name}
@@ -632,36 +677,38 @@ export default function Navbar() {
               </div>
             </div>
 
-            {/* High-Priority SOS Emergency Quick Access at the VERY TOP of Drawer */}
-            <div className="px-4 pt-3">
-              <Link
-                href="/emergency"
-                prefetch={true}
-                onMouseEnter={() => router.prefetch('/emergency')}
-                onTouchStart={() => router.prefetch('/emergency')}
-                onClick={() => handleNavClick('/emergency')}
-                className="flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white shadow-lg shadow-red-600/35 border border-red-400/50 hover:brightness-110 active:scale-95 transition-all group select-none cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5 animate-pulse" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-black tracking-wide">🚨 SOS জরুরি সেবা</span>
-                      <span className="flex h-2 w-2 relative shrink-0">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+            {/* High-Priority SOS Emergency Quick Access at the VERY TOP of Drawer (Patients Only) */}
+            {user.role === 'PATIENT' && (
+              <div className="px-4 pt-3">
+                <Link
+                  href="/emergency"
+                  prefetch={true}
+                  onMouseEnter={() => router.prefetch('/emergency')}
+                  onTouchStart={() => router.prefetch('/emergency')}
+                  onClick={() => handleNavClick('/emergency')}
+                  className="flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white shadow-lg shadow-red-600/35 border border-red-400/50 hover:brightness-110 active:scale-95 transition-all group select-none cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-5 h-5 animate-pulse" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-black tracking-wide">🚨 SOS জরুরি সেবা</span>
+                        <span className="flex h-2 w-2 relative shrink-0">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90"></span>
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-red-100 font-semibold block">
+                        তাৎক্ষণিক ইমার্জেন্সি ব্রডকাস্ট
                       </span>
                     </div>
-                    <span className="text-[11px] text-red-100 font-semibold block">
-                      তাৎক্ষণিক ইমার্জেন্সি ব্রডকাস্ট
-                    </span>
                   </div>
-                </div>
-                <ChevronRight className="w-5 h-5 text-white/80 group-hover:translate-x-0.5 transition-transform" />
-              </Link>
-            </div>
+                  <ChevronRight className="w-5 h-5 text-white/80 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+              </div>
+            )}
 
             {/* Navigation Menu Items */}
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2 no-scrollbar">

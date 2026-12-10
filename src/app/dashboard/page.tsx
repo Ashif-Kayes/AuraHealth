@@ -21,6 +21,8 @@ import {
 import VitalTracker from '@/components/VitalTracker';
 import MedicalVault from '@/components/MedicalVault';
 import { ActiveFamilyProfile, AppointmentData, UserSession } from '@/lib/types';
+import { writeCachedUser } from '@/lib/client-auth-cache';
+import { getConsultationAccessStatus, SLOT_DURATION_MINUTES } from '@/lib/doctor-schedule';
 
 // Lazy-load 3D Three.js BodyMap so Dashboard renders instantaneously right after Sign In
 const BodyMap = dynamic(() => import('@/components/BodyMap'), {
@@ -47,6 +49,25 @@ export default function DashboardPage() {
   const [upcomingAppointment, setUpcomingAppointment] = useState<AppointmentData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showDiagnosticTools, setShowDiagnosticTools] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  const pickUpcomingAppointment = (apps: AppointmentData[], currentNow = new Date()): AppointmentData | null => {
+    const confirmed = apps.filter((a) => a.status === 'CONFIRMED');
+    if (confirmed.length === 0) return null;
+    const live = confirmed.find(
+      (a) => getConsultationAccessStatus(a.appointmentDate, a.timeSlot, a.doctor?.timeSlots, a.status, SLOT_DURATION_MINUTES, currentNow).code === 'LIVE_WINDOW'
+    );
+    if (live) return live;
+    const early = confirmed.find(
+      (a) => getConsultationAccessStatus(a.appointmentDate, a.timeSlot, a.doctor?.timeSlots, a.status, SLOT_DURATION_MINUTES, currentNow).code === 'TOO_EARLY'
+    );
+    return early || confirmed[0];
+  };
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const loadAppointments = async (role: string, profileId?: string | null) => {
     try {
@@ -56,14 +77,16 @@ export default function DashboardPage() {
       const appData = await appRes.json();
       if (appData.appointments) {
         setAppointments(appData.appointments);
-        if (role === 'PATIENT') {
-          const cacheKey = `aura_cached_appointments_${profileId || 'SELF'}`;
-          sessionStorage.setItem(cacheKey, JSON.stringify(appData.appointments));
-        } else {
-          sessionStorage.setItem('aura_cached_appointments', JSON.stringify(appData.appointments));
-        }
-        const active = appData.appointments.find((a: AppointmentData) => a.status === 'CONFIRMED');
-        setUpcomingAppointment(active || null);
+        try {
+          if (role === 'PATIENT') {
+            const cacheKey = `aura_cached_appointments_${profileId || 'SELF'}`;
+            sessionStorage.setItem(cacheKey, JSON.stringify(appData.appointments));
+          } else {
+            sessionStorage.setItem('aura_cached_appointments', JSON.stringify(appData.appointments));
+          }
+        } catch {}
+        const active = pickUpcomingAppointment(appData.appointments, new Date());
+        setUpcomingAppointment(active);
         // Prefetch active consultation routes so video room opens instantaneously
         appData.appointments.slice(0, 5).forEach((apt: AppointmentData) => {
           router.prefetch(`/consult/${apt.id}`);
@@ -107,8 +130,7 @@ export default function DashboardPage() {
       try {
         const apps = JSON.parse(cachedApps);
         setAppointments(apps);
-        const active = apps.find((a: AppointmentData) => a.status === 'CONFIRMED');
-        setUpcomingAppointment(active || null);
+        setUpcomingAppointment(pickUpcomingAppointment(apps, new Date()));
       } catch (e) {}
     }
 
@@ -127,7 +149,7 @@ export default function DashboardPage() {
           return;
         }
         setUser(userData.user);
-        sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
+        writeCachedUser(userData.user);
 
         if (!cachedUser || userData.user.role !== parsedRole) {
           await loadAppointments(userData.user.role, currentProf?.id || null);
@@ -289,7 +311,16 @@ export default function DashboardPage() {
 
           {appointments.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              {appointments.map((apt) => (
+              {appointments.map((apt) => {
+                const access = getConsultationAccessStatus(
+                  apt.appointmentDate,
+                  apt.timeSlot,
+                  apt.doctor?.timeSlots ?? user.doctorProfile?.timeSlots,
+                  apt.status,
+                  SLOT_DURATION_MINUTES,
+                  now
+                );
+                return (
                 <div
                   key={apt.id}
                   className="p-5 rounded-2xl glass-card border border-white/10 hover:border-emerald-500/30 transition-all bg-white/[0.02] flex flex-col justify-between gap-4"
@@ -309,9 +340,26 @@ export default function DashboardPage() {
                           </span>
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                        {apt.status}
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                          {apt.status}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            access.canJoin
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : access.doctorOnLeave
+                                ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {access.canJoin
+                            ? `Live (${access.countdownText})`
+                            : access.doctorOnLeave
+                              ? 'On Leave'
+                              : access.countdownText || access.headline}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="text-xs text-slate-300 space-y-1 bg-white/5 p-3 rounded-xl mt-2">
@@ -332,10 +380,22 @@ export default function DashboardPage() {
                     <Link
                       href={`/consult/${apt.id}`}
                       prefetch={true}
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all active:scale-95 cursor-pointer"
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-bold text-xs transition-all active:scale-95 cursor-pointer ${
+                        access.canJoin
+                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          : access.doctorOnLeave
+                            ? 'bg-rose-500/15 text-rose-200 border border-rose-500/30 hover:bg-rose-500/25'
+                            : 'bg-white/10 text-slate-200 border border-white/10 hover:bg-white/15'
+                      }`}
                     >
                       <Video className="w-3.5 h-3.5" />
-                      <span>Start Video Call</span>
+                      <span>
+                        {access.canJoin
+                          ? 'Start Video Call'
+                          : access.doctorOnLeave
+                            ? 'Paused (On Leave)'
+                            : `Slot: ${apt.timeSlot}`}
+                      </span>
                     </Link>
 
                     <Link
@@ -359,7 +419,8 @@ export default function DashboardPage() {
                     </Link>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="p-8 text-center rounded-2xl bg-white/[0.01] border border-dashed border-white/10">
@@ -405,168 +466,179 @@ export default function DashboardPage() {
   // ----------------------------------------------------
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      {/* Patient Greeting & Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 sm:p-7 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
-              Personal Health Intelligence Suite
-            </span>
-            <span className="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">
-              Patient Live Sync
+      {/* Clean Patient Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/60">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+              {activeProfile
+                ? `${activeProfile.name} (${activeProfile.relationship})`
+                : `${user?.name || 'Patient'}`}
+            </h1>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Active
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            {activeProfile
-              ? `${activeProfile.name} (${activeProfile.relationship})`
-              : `Welcome back, ${user?.name || 'Patient'}`}
-          </h1>
-          <p className="text-xs text-slate-400 mt-1 max-w-xl">
-            {activeProfile
-              ? `আপনি এখন "${activeProfile.name}"-এর হেলথ ড্যাশবোর্ড, ভাইটাল ও মেডিকেল ভল্ট দেখছেন। উপরের প্রোফাইল মেনু বা Family Care Hub থেকে প্রোফাইল পরিবর্তন করতে পারবেন।`
-              : 'Your daily vitals, physiological body map, and encrypted medical vault are all up to date.'}
+          <p className="text-xs text-slate-400">
+            {activeProfile ? `${activeProfile.relationship} Profile` : user?.email || 'Health Dashboard'}
           </p>
         </div>
 
-        {/* Live Patient Health Intelligence Status + Family Care Hub Shortcut */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link
+            href="/doctors"
+            prefetch={true}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all active:scale-95 cursor-pointer"
+          >
+            <Stethoscope className="w-4 h-4" />
+            <span>Find Doctors</span>
+          </Link>
           <Link
             href="/family"
             prefetch={true}
-            className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs font-bold bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/35 transition-all active:scale-95 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/5 hover:bg-white/10 text-cyan-300 border border-white/10 transition-all active:scale-95 cursor-pointer"
           >
             <Users className="w-4 h-4" />
-            <span>{activeProfile ? 'প্রোফাইল সুইচ / পরিবার হাব' : 'Family Care Hub (পরিবার)'}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>{activeProfile ? 'Switch Profile' : 'Family Hub'}</span>
           </Link>
-
-          <div className="flex items-center gap-3 bg-white/5 p-3.5 sm:p-4 rounded-2xl border border-white/10 shrink-0">
-            <div className="flex flex-col text-left sm:text-right">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Health Suite Active
-              </span>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="flex h-2 w-2 relative">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span className="text-xs font-bold text-emerald-400">
-                  All Vitals Synchronized
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 mt-0.5">
-                Encrypted Vault &bull; 24/7 Rapid Emergency Connected
-              </span>
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* HIGH PRIORITY: PROMINENT LARGE RED SOS EMERGENCY CARD */}
-      {/* ========================================================================= */}
-      <div className="relative overflow-hidden p-6 sm:p-7 rounded-3xl bg-gradient-to-r from-red-950/80 via-rose-950/50 to-slate-900/90 border-2 border-red-500/50 shadow-[0_0_35px_rgba(239,68,68,0.25)] flex flex-col lg:flex-row lg:items-center justify-between gap-5 group">
-        <div className="flex items-start sm:items-center gap-4 z-10">
-          {/* Big Red Glowing Icon */}
-          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-red-500 text-white flex items-center justify-center shrink-0 shadow-[0_0_25px_rgba(239,68,68,0.6)] border-2 border-red-400/50 group-hover:scale-105 transition-transform">
-            <AlertTriangle className="w-7 h-7 sm:w-8 sm:h-8 animate-pulse text-white" />
+      {/* Compact Emergency SOS Card */}
+      <div className="relative overflow-hidden p-5 rounded-3xl bg-gradient-to-r from-red-950/75 via-rose-950/45 to-slate-900/90 border border-red-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 group">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-500 text-white flex items-center justify-center shrink-0 shadow-lg shadow-red-600/30">
+            <AlertTriangle className="w-6 h-6 animate-pulse" />
           </div>
-
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="flex h-2.5 w-2.5 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-80"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
-              </span>
-              <span className="text-xs font-extrabold uppercase tracking-wider text-red-400">
-                জরুরি স্বাস্থ্য সহায়তা (24/7 Rapid Emergency Care)
-              </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <span>ইমার্জেন্সি এসওএস ব্রডকাস্ট (Emergency SOS)</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl leading-relaxed">
-              জরুরি শারীরিক অসুস্থতা বা দুর্ঘটনায় ১-ট্যাপে পরিবারের কাছে লাইভ জিপিএস লোকেশনসহ WhatsApp ও SMS পাঠান অথবা ৯৯৯ জাতীয় অ্যাম্বুলেন্স কল করুন।
-            </p>
+            <h2 className="text-base sm:text-lg font-extrabold text-white">Emergency SOS Broadcast</h2>
+            <p className="text-xs text-slate-300">১-ট্যাপে লাইভ লোকেশনসহ পরিবারের কাছে জরুরি এলার্ট পাঠান</p>
           </div>
         </div>
 
-        {/* Large Eye-Catching Action Buttons */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0 z-10">
+        <div className="flex items-center gap-2.5 shrink-0">
           <Link
             href="/emergency"
             prefetch={true}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl font-black text-sm sm:text-base bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-xl shadow-red-600/40 border-2 border-red-400/50 hover:shadow-[0_0_30px_rgba(239,68,68,0.7)] transition-all active:scale-95 cursor-pointer select-none"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 text-white shadow-lg shadow-red-600/30 transition-all active:scale-95 cursor-pointer"
           >
-            <span className="text-lg">🚨</span>
-            <span>জরুরি SOS চালু করুন</span>
-            <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+            <span>🚨 SOS চালু করুন</span>
+            <ArrowRight className="w-4 h-4" />
           </Link>
-
           <a
             href="tel:999"
-            className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-xs font-bold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all active:scale-95 cursor-pointer text-center"
-            title="জাতীয় জরুরি সেবা ৯৯৯ (অ্যাম্বুলেন্স)"
+            className="inline-flex items-center justify-center px-3.5 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-all"
           >
-            <span>📞 ৯৯৯ অ্যাম্বুলেন্স</span>
+            📞 999
           </a>
         </div>
       </div>
 
-      {/* Active Teleconsultation Banner if appointment exists */}
-      {upcomingAppointment && (
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/60 via-slate-900/90 to-cyan-950/60 border border-emerald-500/40 shadow-xl shadow-emerald-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 animate-pulse">
-              <Video className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  Confirmed Teleconsultation
-                </span>
-                <span className="px-2 py-0.5 text-[9px] font-bold rounded bg-emerald-500 text-slate-950">
-                  Ready to Join
-                </span>
-                {upcomingAppointment.familyMember && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                    For: {upcomingAppointment.familyMember.name} ({upcomingAppointment.familyMember.relationship})
-                  </span>
-                )}
+      {/* Real-Time Teleconsultation Banner */}
+      {upcomingAppointment && (() => {
+        const access = getConsultationAccessStatus(
+          upcomingAppointment.appointmentDate,
+          upcomingAppointment.timeSlot,
+          upcomingAppointment.doctor?.timeSlots,
+          upcomingAppointment.status,
+          SLOT_DURATION_MINUTES,
+          now
+        );
+        return (
+          <div
+            className={`p-5 rounded-2xl border shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              access.doctorOnLeave
+                ? 'bg-gradient-to-r from-rose-950/60 via-slate-900/90 to-amber-950/40 border-rose-500/40'
+                : 'bg-gradient-to-r from-emerald-950/60 via-slate-900/90 to-cyan-950/60 border-emerald-500/40'
+            }`}
+          >
+            <div className="flex items-center gap-4">
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                  access.doctorOnLeave
+                    ? 'bg-rose-500/20 text-rose-400'
+                    : access.canJoin
+                      ? 'bg-emerald-500/20 text-emerald-400 animate-pulse'
+                      : 'bg-cyan-500/15 text-cyan-400'
+                }`}
+              >
+                <Video className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-white">
-                With {upcomingAppointment.doctor?.user?.name || 'Dr. M. A. Rashid'} (
-                {upcomingAppointment.doctor?.specialization || 'Cardiologist'})
-              </h3>
-              <p className="text-xs text-slate-300">
-                Date: {upcomingAppointment.appointmentDate} • Time: {upcomingAppointment.timeSlot} • Room: {upcomingAppointment.meetingRoomId}
-              </p>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`px-2 py-0.5 text-[10px] font-bold rounded ${
+                      access.doctorOnLeave
+                        ? 'bg-rose-500 text-white'
+                        : access.canJoin
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                    }`}
+                  >
+                    {access.doctorOnLeave
+                      ? 'Doctor On Leave'
+                      : access.canJoin
+                        ? `Live Now (${access.countdownText})`
+                        : access.countdownText || access.headline}
+                  </span>
+                  {upcomingAppointment.familyMember && (
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-white/10 text-cyan-200">
+                      {upcomingAppointment.familyMember.name}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-base font-bold text-white">
+                  {upcomingAppointment.doctor?.user?.name || 'Doctor'} ({upcomingAppointment.doctor?.specialization || 'Specialist'})
+                </h3>
+                <p className="text-xs text-slate-300">
+                  {access.doctorOnLeave
+                    ? access.message
+                    : !access.canJoin
+                      ? `${upcomingAppointment.appointmentDate} · ${upcomingAppointment.timeSlot} — ${access.headline}`
+                      : `Slot active: ${upcomingAppointment.appointmentDate} · ${upcomingAppointment.timeSlot}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                href="/followup"
+                prefetch={true}
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs bg-white/10 hover:bg-white/15 text-teal-300 border border-white/10 transition-all cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Follow-up</span>
+              </Link>
+
+              {access.doctorOnLeave ? (
+                <Link
+                  href="/doctors"
+                  prefetch={true}
+                  className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs bg-rose-500 text-white hover:bg-rose-400 transition-all cursor-pointer"
+                >
+                  <span>Find Another Doctor</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              ) : (
+                <Link
+                  href={`/consult/${upcomingAppointment.id}`}
+                  prefetch={true}
+                  className={`flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs transition-all active:scale-95 cursor-pointer ${
+                    access.canJoin
+                      ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-lg shadow-emerald-500/30'
+                      : 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 hover:bg-cyan-500/30'
+                  }`}
+                >
+                  <Video className="w-4 h-4" />
+                  <span>{access.canJoin ? 'Join Video Call' : `Join at ${upcomingAppointment.timeSlot}`}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Link
-              href="/followup"
-              prefetch={true}
-              className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl font-bold text-xs bg-teal-500/20 text-teal-300 hover:bg-teal-500/30 border border-teal-500/40 transition-all active:scale-95 cursor-pointer"
-              title="৭ দিনের ফ্রি ফলো-আপ চ্যাট"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>💬 ৭ দিনের ফ্রি ফলো-আপ চ্যাট</span>
-            </Link>
-
-            <Link
-              href={`/consult/${upcomingAppointment.id}`}
-              prefetch={true}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-xs bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-lg shadow-emerald-500/30 transition-all active:scale-95 cursor-pointer"
-            >
-              <Video className="w-4 h-4" />
-              <span>Join HD Video Consultation</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Section 1: Dynamic Vital Tracker & Recharts Analytics */}
       <VitalTracker />

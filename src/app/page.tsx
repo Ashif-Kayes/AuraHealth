@@ -14,6 +14,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { UserSession } from '@/lib/types';
+import { readCachedUser, writeCachedUser } from '@/lib/client-auth-cache';
 
 export default function HomePage() {
   const router = useRouter();
@@ -27,19 +28,15 @@ export default function HomePage() {
     router.prefetch('/dashboard');
     router.prefetch('/admin');
 
-    try {
-      const cached = sessionStorage.getItem('aura_cached_user');
-      if (cached) setUser(JSON.parse(cached));
-    } catch (e) {}
+    const cached = readCachedUser();
+    if (cached) setUser(cached);
 
     fetch('/api/auth/me')
       .then((res) => res.json())
       .then((data) => {
         if (data.user) {
           setUser(data.user);
-          try {
-            sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
-          } catch (e) {}
+          writeCachedUser(data.user);
         }
       })
       .catch(() => {});
