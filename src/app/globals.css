@@ -114,6 +114,17 @@ a[href]:active,
   background: rgba(16, 185, 129, 0.6);
 }
 
+/* Zero-delay tactile tap responsiveness across desktop & mobile */
+a,
+button,
+[role='button'],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* ========================================================================= */
 /* OFFICIAL PHYSICAL MEDICAL ID CARD PRINT STYLES */
 /* ========================================================================= */

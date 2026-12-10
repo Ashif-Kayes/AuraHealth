@@ -34,7 +34,21 @@ function LoginFormContent() {
 
   useEffect(() => {
     setSavedEmails(getSavedLoginEmails());
-  }, []);
+    // Prefetch target portals while user fills credentials for 0ms post-login transition
+    [
+      '/dashboard',
+      '/admin',
+      '/doctors',
+      '/prescriptions',
+      '/family',
+      '/routine',
+      '/emergency',
+      '/diagnostics',
+      '/pharmacy',
+      '/hospitals',
+      '/followup',
+    ].forEach((route) => router.prefetch(route));
+  }, [router]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -84,6 +98,7 @@ function LoginFormContent() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Authentication failed. Please check credentials.');
+        setLoading(false);
         return;
       }
 
@@ -91,16 +106,47 @@ function LoginFormContent() {
         setSavedEmails(saveLoginEmail(data.user.email || email, data.user.role || selectedRole));
         sessionStorage.setItem('aura_cached_user', JSON.stringify(data.user));
         window.dispatchEvent(new Event('aura_auth_change'));
+
+        // Pre-warm dashboard / admin caches in parallel with route transition
+        if (data.user.role === 'ADMIN') {
+          void fetch('/api/admin/doctors')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => d?.doctors && sessionStorage.setItem('aura_admin_doctors', JSON.stringify(d.doctors)))
+            .catch(() => {});
+          void fetch('/api/admin/analytics')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => d && sessionStorage.setItem('aura_admin_analytics', JSON.stringify(d)))
+            .catch(() => {});
+        } else {
+          void fetch('/api/appointments')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (d?.appointments) {
+                const key = data.user.role === 'PATIENT' ? 'aura_cached_appointments_SELF' : 'aura_cached_appointments';
+                sessionStorage.setItem(key, JSON.stringify(d.appointments));
+              }
+            })
+            .catch(() => {});
+          if (data.user.role === 'PATIENT') {
+            void fetch('/api/vitals')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => d?.vitals && sessionStorage.setItem('aura_cached_vitals_SELF', JSON.stringify(d.vitals)))
+              .catch(() => {});
+            void fetch('/api/vault')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => d?.documents && sessionStorage.setItem('aura_cached_vault_SELF', JSON.stringify(d.documents)))
+              .catch(() => {});
+          }
+        }
       }
 
       if (data.user?.role === 'ADMIN') {
-        router.push('/admin');
+        router.replace('/admin');
       } else {
-        router.push('/dashboard');
+        router.replace('/dashboard');
       }
     } catch (err: any) {
       setError(err.message || 'Network error occurred.');
-    } finally {
       setLoading(false);
     }
   };

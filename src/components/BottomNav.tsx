@@ -44,6 +44,13 @@ export default function BottomNav() {
     return () => window.removeEventListener('aura_auth_change', syncAuth);
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    ['/dashboard', '/family', '/doctors', '/routine', '/prescriptions', '/prescriptions/create', '/admin'].forEach(
+      (r) => router.prefetch(r)
+    );
+  }, [user, router]);
+
   // Hide bottom nav completely if unauthenticated (e.g. on landing page)
   if (!user) return null;
 
@@ -86,6 +93,7 @@ export default function BottomNav() {
               href={item.href}
               prefetch={true}
               onMouseEnter={() => router.prefetch(item.href)}
+              onTouchStart={() => router.prefetch(item.href)}
               onClick={() => {
                 if (pathname !== item.href) setPendingHref(item.href);
               }}

@@ -637,7 +637,9 @@ export default function Navbar() {
               <Link
                 href="/emergency"
                 prefetch={true}
-                onClick={() => setDrawerOpen(false)}
+                onMouseEnter={() => router.prefetch('/emergency')}
+                onTouchStart={() => router.prefetch('/emergency')}
+                onClick={() => handleNavClick('/emergency')}
                 className="flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white shadow-lg shadow-red-600/35 border border-red-400/50 hover:brightness-110 active:scale-95 transition-all group select-none cursor-pointer"
               >
                 <div className="flex items-center gap-3">
@@ -709,6 +711,7 @@ export default function Navbar() {
                       href={item.href || '#'}
                       prefetch={true}
                       onMouseEnter={() => item.href && router.prefetch(item.href)}
+                      onTouchStart={() => item.href && router.prefetch(item.href)}
                       onClick={() => item.href && handleNavClick(item.href)}
                       className={`flex items-center justify-between p-3 rounded-2xl transition-all duration-150 active:scale-98 cursor-pointer select-none ${
                         currentActive
@@ -758,6 +761,7 @@ export default function Navbar() {
                     href={item.href || '#'}
                     prefetch={true}
                     onMouseEnter={() => item.href && router.prefetch(item.href)}
+                    onTouchStart={() => item.href && router.prefetch(item.href)}
                     onClick={() => item.href && handleNavClick(item.href)}
                     className={`flex items-center justify-between p-3 rounded-2xl transition-all duration-150 active:scale-98 cursor-pointer select-none ${
                       currentActive

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Video,
@@ -18,9 +19,19 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import VitalTracker from '@/components/VitalTracker';
-import BodyMap from '@/components/BodyMap';
 import MedicalVault from '@/components/MedicalVault';
 import { ActiveFamilyProfile, AppointmentData, UserSession } from '@/lib/types';
+
+// Lazy-load 3D Three.js BodyMap so Dashboard renders instantaneously right after Sign In
+const BodyMap = dynamic(() => import('@/components/BodyMap'), {
+  ssr: false,
+  loading: () => (
+    <div className="glass-card rounded-3xl p-6 border border-white/10 animate-pulse space-y-3">
+      <div className="h-5 w-52 rounded-lg bg-white/10" />
+      <div className="h-56 rounded-2xl bg-white/5" />
+    </div>
+  ),
+});
 import BackButton from '@/components/BackButton';
 import {
   appendFamilyQueryParam,
@@ -103,17 +114,24 @@ export default function DashboardPage() {
 
     async function init() {
       try {
-        const userRes = await fetch('/api/auth/me');
+        const currentProf = getActiveFamilyProfile();
+        // Run auth verification and appointments fetch in parallel when user is cached from Sign In
+        const [userRes] = await Promise.all([
+          fetch('/api/auth/me'),
+          cachedUser ? loadAppointments(parsedRole, currentProf?.id || null) : Promise.resolve(),
+        ]);
         const userData = await userRes.json();
         if (!userData.user) {
-          router.push('/auth/login');
+          sessionStorage.removeItem('aura_cached_user');
+          router.replace('/auth/login');
           return;
         }
         setUser(userData.user);
         sessionStorage.setItem('aura_cached_user', JSON.stringify(userData.user));
 
-        const currentProf = getActiveFamilyProfile();
-        await loadAppointments(userData.user.role, currentProf?.id || null);
+        if (!cachedUser || userData.user.role !== parsedRole) {
+          await loadAppointments(userData.user.role, currentProf?.id || null);
+        }
       } catch (err) {
         console.error('Failed to initialize dashboard:', err);
       } finally {

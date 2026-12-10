@@ -46,12 +46,22 @@ export default function MedicalVault() {
   const [notes, setNotes] = useState('');
 
   const fetchDocuments = async (profileId?: string | null) => {
+    const cacheKey = `aura_cached_vault_${profileId || 'SELF'}`;
     try {
-      setLoading(true);
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        try {
+          setDocuments(JSON.parse(cached));
+          setLoading(false);
+        } catch {}
+      } else {
+        setLoading(true);
+      }
       const res = await fetch(appendFamilyQueryParam('/api/vault', profileId));
       const data = await res.json();
       if (data.documents) {
         setDocuments(data.documents);
+        sessionStorage.setItem(cacheKey, JSON.stringify(data.documents));
       }
     } catch (err) {
       console.error('Fetch documents error:', err);

@@ -51,12 +51,22 @@ export default function VitalTracker() {
   const [notes, setNotes] = useState<string>('');
 
   const fetchVitals = async (profileId?: string | null) => {
+    const cacheKey = `aura_cached_vitals_${profileId || 'SELF'}`;
     try {
-      setLoading(true);
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        try {
+          setVitals(JSON.parse(cached));
+          setLoading(false);
+        } catch {}
+      } else {
+        setLoading(true);
+      }
       const res = await fetch(appendFamilyQueryParam('/api/vitals', profileId));
       const data = await res.json();
       if (data.vitals) {
         setVitals(data.vitals);
+        sessionStorage.setItem(cacheKey, JSON.stringify(data.vitals));
       }
     } catch (err) {
       console.error('Error fetching vitals:', err);
