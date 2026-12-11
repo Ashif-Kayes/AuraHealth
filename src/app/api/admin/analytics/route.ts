@@ -4,7 +4,7 @@ import { getCurrentUser } from '@/lib/auth';
 
 export async function GET(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user || (user.role !== 'ADMIN' && user.role !== 'DOCTOR')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }

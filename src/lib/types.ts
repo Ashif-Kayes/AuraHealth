@@ -12,6 +12,18 @@ export interface UserSession {
   doctorProfile?: DoctorProfileData | null;
 }
 
+export interface DoctorVerificationChecklist {
+  hasBmdc: boolean;
+  hasCertificate: boolean;
+  hasNidOrPassport: boolean;
+  hasSignature: boolean;
+  hasAvatar: boolean;
+  hasPhone: boolean;
+  passedCount: number;
+  totalCount: number;
+  isReadyToApprove: boolean;
+}
+
 export interface DoctorProfileData {
   id: string;
   userId: string;
@@ -33,6 +45,14 @@ export interface DoctorProfileData {
   isOnLeave?: boolean;
   bookingMode?: 'AUTO' | 'MANUAL';
   maxPerSlot?: number;
+  nidNumber?: string | null;
+  nidDocUrl?: string | null;
+  nidFileType?: string | null;
+  passportNumber?: string | null;
+  passportDocUrl?: string | null;
+  passportFileType?: string | null;
+  signatureUrl?: string | null;
+  verificationChecklist?: DoctorVerificationChecklist;
   user?: {
     id?: string;
     name: string;

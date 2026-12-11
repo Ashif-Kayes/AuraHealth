@@ -78,45 +78,47 @@ export async function getCurrentUser(options?: { omitMedia?: boolean }): Promise
       };
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: sessionToken },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        phone: true,
-        doctorProfile: {
-          select: {
-            id: true,
-            userId: true,
-            bmdcRegNum: true,
-            specialization: true,
-            department: true,
-            degrees: true,
-            experienceYears: true,
-            hospital: true,
-            consultationFee: true,
-            rating: true,
-            totalReviews: true,
-            bio: true,
-            verificationStatus: true,
-            availableDays: true,
-            timeSlots: true,
+    const [user, avatarMeta] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: sessionToken },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          phone: true,
+          doctorProfile: {
+            select: {
+              id: true,
+              userId: true,
+              bmdcRegNum: true,
+              specialization: true,
+              department: true,
+              degrees: true,
+              experienceYears: true,
+              hospital: true,
+              consultationFee: true,
+              rating: true,
+              totalReviews: true,
+              bio: true,
+              verificationStatus: true,
+              availableDays: true,
+              timeSlots: true,
+            },
           },
         },
-      },
-    });
+      }),
+      prisma.$queryRaw<Array<{ avatar_len: number; http_url: string | null }>>`
+        SELECT COALESCE(LENGTH(avatar), 0)::int AS avatar_len,
+               CASE WHEN avatar ~* '^https?://' THEN avatar ELSE NULL END AS http_url
+        FROM "User"
+        WHERE id = ${sessionToken}
+        LIMIT 1
+      `,
+    ]);
 
     if (!user) return null;
 
-    const avatarMeta = await prisma.$queryRaw<Array<{ avatar_len: number; http_url: string | null }>>`
-      SELECT COALESCE(LENGTH(avatar), 0)::int AS avatar_len,
-             CASE WHEN avatar ~* '^https?://' THEN avatar ELSE NULL END AS http_url
-      FROM "User"
-      WHERE id = ${sessionToken}
-      LIMIT 1
-    `;
     const meta = avatarMeta[0];
     const resolvedAvatar = meta?.http_url
       ? meta.http_url

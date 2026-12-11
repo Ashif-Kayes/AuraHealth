@@ -17,8 +17,32 @@ export async function validateEmailDomain(email: string): Promise<{ valid: boole
     return { valid: false, reason: 'ইমেইল ডোমেন সঠিক নয়।' };
   }
 
+  // Instant allowlist for standard global email providers (avoids slow DNS round-trips)
+  const TRUSTED_DOMAINS = new Set([
+    'gmail.com',
+    'googlemail.com',
+    'yahoo.com',
+    'outlook.com',
+    'hotmail.com',
+    'live.com',
+    'icloud.com',
+    'proton.me',
+    'protonmail.com',
+    'aurahealth.com',
+  ]);
+  if (TRUSTED_DOMAINS.has(domain)) {
+    return { valid: true };
+  }
+
   try {
-    const mxRecords = await dns.promises.resolveMx(domain);
+    const mxRecords = await Promise.race([
+      dns.promises.resolveMx(domain),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+    if (mxRecords === null) {
+      // Timeout fallback: don't block sign-up if local DNS is slow
+      return { valid: true };
+    }
     if (!mxRecords || mxRecords.length === 0) {
       return {
         valid: false,

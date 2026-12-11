@@ -13,6 +13,12 @@ import {
   Building,
   FileCheck,
   ExternalLink,
+  Eye,
+  X,
+  Phone,
+  CreditCard,
+  PenTool,
+  FileText,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -36,6 +42,31 @@ export default function AdminPortalPage() {
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState('');
+  const [inspectingDoc, setInspectingDoc] = useState<DoctorProfileData | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+  const [reviewNotes, setReviewNotes] = useState('');
+
+  const openInspectModal = async (doc: DoctorProfileData) => {
+    setInspectingDoc(doc);
+    setReviewNotes(doc.verificationNotes || '');
+    if (doc.verificationStatus !== 'PENDING' || (!doc.certificateUrl && !doc.nidDocUrl && !doc.passportDocUrl && !doc.signatureUrl)) {
+      setInspectLoading(true);
+      try {
+        const res = await fetch(`/api/admin/doctors?inspectId=${encodeURIComponent(doc.id)}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (res.ok && data.doctor) {
+          setInspectingDoc((curr) =>
+            curr && curr.id === doc.id
+              ? { ...curr, ...data.doctor, user: { ...curr.user, ...data.doctor.user } }
+              : curr
+          );
+        }
+      } catch {}
+      setInspectLoading(false);
+    }
+  };
 
   const fetchData = async (showLoading = true) => {
     try {
@@ -58,7 +89,16 @@ export default function AdminPortalPage() {
       }
       if (docsData.doctors) {
         setDoctors(docsData.doctors);
-        sessionStorage.setItem('aura_admin_doctors', JSON.stringify(docsData.doctors));
+        try {
+          const lightDocs = (docsData.doctors as DoctorProfileData[]).map((d) => ({
+            ...d,
+            certificateUrl: undefined,
+            nidDocUrl: undefined,
+            passportDocUrl: undefined,
+            signatureUrl: undefined,
+          }));
+          sessionStorage.setItem('aura_admin_doctors', JSON.stringify(lightDocs));
+        } catch {}
       }
       if (analyticsData) {
         setAnalytics(analyticsData);
@@ -102,11 +142,12 @@ export default function AdminPortalPage() {
     fetchData(!hasCachedData);
   }, []);
 
-  const handleVerify = async (docId: string, newStatus: 'VERIFIED' | 'REJECTED') => {
+  const handleVerify = async (docId: string, newStatus: 'VERIFIED' | 'REJECTED', customNotes?: string) => {
     // Instant optimistic update on button click
     setDoctors((prev) =>
       prev.map((d) => (d.id === docId ? { ...d, verificationStatus: newStatus } : d))
     );
+    if (inspectingDoc?.id === docId) setInspectingDoc(null);
     setStatusMessage(`Doctor profile status updated to ${newStatus}. Synchronizing...`);
 
     try {
@@ -116,7 +157,7 @@ export default function AdminPortalPage() {
         body: JSON.stringify({
           doctorProfileId: docId,
           status: newStatus,
-          notes: `Verified by Admin on ${new Date().toLocaleDateString()}`,
+          notes: customNotes?.trim() || `Verified by Admin on ${new Date().toLocaleDateString()}`,
         }),
       });
 
@@ -319,39 +360,93 @@ export default function AdminPortalPage() {
 
         <div className="space-y-4">
           {pendingDoctors.length > 0 ? (
-            pendingDoctors.map((doc) => (
+            pendingDoctors.map((doc) => {
+              const check = doc.verificationChecklist;
+              return (
               <div
                 key={doc.id}
                 className="p-5 rounded-xl bg-slate-950/60 border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <h4 className="text-sm font-bold text-white">{doc.user?.name}</h4>
-                    <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      PENDING
-                    </span>
+                <div className="space-y-2 min-w-0">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {doc.user?.avatar ? (
+                      <img
+                        src={doc.user.avatar}
+                        alt={doc.user.name}
+                        className="w-10 h-10 rounded-xl object-cover border border-amber-500/30 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center font-bold text-sm shrink-0">
+                        {doc.user?.name?.charAt(0) || 'D'}
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="text-sm font-bold text-white">{doc.user?.name}</h4>
+                        <span className="px-2 py-0.5 text-[9px] font-bold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                          PENDING
+                        </span>
+                        {check && (
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${
+                              check.isReadyToApprove
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                            }`}
+                          >
+                            {check.isReadyToApprove
+                              ? `Ready (${check.passedCount}/${check.totalCount})`
+                              : `Incomplete (${check.passedCount}/${check.totalCount})`}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {doc.user?.email} {doc.user?.phone ? `· ${doc.user.phone}` : ''}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="text-xs text-slate-300 space-y-0.5 mb-2">
-                    <div>Specialty: <strong>{doc.specialization} ({doc.department})</strong></div>
+                  <div className="text-xs text-slate-300 space-y-0.5">
+                    <div>Specialty: <strong>{doc.specialization} ({doc.department})</strong> · Experience: <strong>{doc.experienceYears} yrs</strong> · Fee: <strong>{formatCurrencyBDT(doc.consultationFee)}</strong></div>
                     <div>Degrees: {doc.degrees} • Hospital: {doc.hospital}</div>
                     <div className="text-cyan-400 font-mono">BMDC Reg Number: <strong>{doc.bmdcRegNum}</strong></div>
                   </div>
 
-                  {doc.certificateUrl && (
-                    <a
-                      href={doc.certificateUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:underline"
-                    >
-                      <span>View BMDC Digital Certificate / Documents</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                  {check && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {[
+                        { ok: check.hasBmdc, label: 'BMDC Reg' },
+                        { ok: check.hasCertificate, label: 'Certificate' },
+                        { ok: check.hasNidOrPassport, label: 'NID / Passport' },
+                        { ok: check.hasSignature, label: 'Signature' },
+                        { ok: check.hasAvatar, label: 'Photo' },
+                        { ok: check.hasPhone, label: 'Phone' },
+                      ].map((item) => (
+                        <span
+                          key={item.label}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                            item.ok
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                              : 'bg-rose-500/10 text-rose-300 border-rose-500/25'
+                          }`}
+                        >
+                          {item.ok ? '✓' : '✕'} {item.label}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 self-start md:self-auto">
+                <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openInspectModal(doc)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>Review Docs</span>
+                  </button>
+
                   <button
                     onClick={() => handleVerify(doc.id, 'REJECTED')}
                     className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-red-500/20 text-red-400 border border-red-500/30 hover:bg-red-500/30 transition-all duration-150 active:scale-95 cursor-pointer select-none"
@@ -369,7 +464,8 @@ export default function AdminPortalPage() {
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           ) : (
             <div className="py-6 text-center text-xs text-slate-400">
               No pending doctors in the verification queue. All practitioner records are processed.
@@ -391,6 +487,13 @@ export default function AdminPortalPage() {
                 <span className="text-[11px] text-slate-400 ml-2">• {doc.user?.email}</span>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openInspectModal(doc)}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 cursor-pointer"
+                >
+                  Inspect Docs
+                </button>
                 <span
                   className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
                     doc.verificationStatus === 'VERIFIED'
@@ -421,6 +524,180 @@ export default function AdminPortalPage() {
           ))}
         </div>
       </div>
+
+      {/* Doctor Full Credentials & Documents Inspection Modal */}
+      {inspectingDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
+          <div className="w-full max-w-3xl rounded-3xl glass-card border border-white/15 bg-slate-900 shadow-2xl p-6 space-y-5 my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+              <div className="flex items-center gap-3">
+                {inspectingDoc.user?.avatar ? (
+                  <img
+                    src={inspectingDoc.user.avatar}
+                    alt={inspectingDoc.user.name}
+                    className="w-12 h-12 rounded-2xl object-cover border border-cyan-500/40 shrink-0"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center font-black text-lg shrink-0">
+                    {inspectingDoc.user?.name?.charAt(0) || 'D'}
+                  </div>
+                )}
+                <div>
+                  <h3 className="text-lg font-extrabold text-white">{inspectingDoc.user?.name}</h3>
+                  <p className="text-xs text-slate-400">
+                    {inspectingDoc.specialization} ({inspectingDoc.department}) · {inspectingDoc.degrees} · BMDC: {inspectingDoc.bmdcRegNum}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingDoc(null)}
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                <p className="text-[10px] text-slate-400">Contact</p>
+                <p className="font-bold text-white truncate">{inspectingDoc.user?.email}</p>
+                <p className="text-cyan-300 flex items-center gap-1 mt-0.5">
+                  <Phone className="w-3 h-3" /> {inspectingDoc.user?.phone || 'Not provided'}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                <p className="text-[10px] text-slate-400">Chamber & Fee</p>
+                <p className="font-bold text-white truncate">{inspectingDoc.hospital}</p>
+                <p className="text-emerald-300 font-semibold mt-0.5">
+                  {inspectingDoc.experienceYears} yrs · {formatCurrencyBDT(inspectingDoc.consultationFee)}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                <p className="text-[10px] text-slate-400">Identity Numbers</p>
+                <p className="text-white">NID: {inspectingDoc.nidNumber || 'Not listed'}</p>
+                <p className="text-slate-300">Passport: {inspectingDoc.passportNumber || 'Not listed'}</p>
+              </div>
+            </div>
+
+            {inspectLoading ? (
+              <div className="p-6 text-center text-xs text-slate-400">Loading private verification documents...</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                {/* BMDC Certificate */}
+                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-cyan-300 flex items-center gap-1">
+                      <FileText className="w-3.5 h-3.5" /> BMDC Certificate
+                    </span>
+                    {inspectingDoc.certificateUrl && (
+                      <a href={inspectingDoc.certificateUrl} download={`BMDC-${inspectingDoc.bmdcRegNum}`} className="text-[11px] text-emerald-300 hover:underline flex items-center gap-1">
+                        Download <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                  {!inspectingDoc.certificateUrl ? (
+                    <p className="text-rose-300">Missing BMDC certificate</p>
+                  ) : inspectingDoc.certificateUrl.startsWith('data:application/pdf') ? (
+                    <iframe src={inspectingDoc.certificateUrl} title="BMDC Certificate" className="w-full h-40 rounded-lg bg-white" />
+                  ) : (
+                    <img src={inspectingDoc.certificateUrl} alt="BMDC Certificate" className="w-full h-40 object-contain rounded-lg bg-black/30" />
+                  )}
+                </div>
+
+                {/* Digital Signature */}
+                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <span className="font-bold text-emerald-300 flex items-center gap-1">
+                    <PenTool className="w-3.5 h-3.5" /> Digital Signature
+                  </span>
+                  {!inspectingDoc.signatureUrl ? (
+                    <p className="text-amber-300">No digital signature uploaded</p>
+                  ) : (
+                    <div className="h-40 rounded-lg bg-white p-3 flex items-center justify-center">
+                      <img src={inspectingDoc.signatureUrl} alt="Signature" className="max-h-full max-w-full object-contain" />
+                    </div>
+                  )}
+                </div>
+
+                {/* NID Document */}
+                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white flex items-center gap-1">
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-400" /> National ID (NID)
+                    </span>
+                    {inspectingDoc.nidDocUrl && (
+                      <a href={inspectingDoc.nidDocUrl} download="doctor-nid" className="text-[11px] text-cyan-300 hover:underline">
+                        Download
+                      </a>
+                    )}
+                  </div>
+                  {!inspectingDoc.nidDocUrl ? (
+                    <p className="text-slate-400">{inspectingDoc.nidNumber ? `Number only: ${inspectingDoc.nidNumber}` : 'No NID file uploaded'}</p>
+                  ) : inspectingDoc.nidDocUrl.startsWith('data:application/pdf') ? (
+                    <iframe src={inspectingDoc.nidDocUrl} title="NID Document" className="w-full h-40 rounded-lg bg-white" />
+                  ) : (
+                    <img src={inspectingDoc.nidDocUrl} alt="NID Document" className="w-full h-40 object-contain rounded-lg bg-black/30" />
+                  )}
+                </div>
+
+                {/* Passport Document */}
+                <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white flex items-center gap-1">
+                      <CreditCard className="w-3.5 h-3.5 text-cyan-400" /> Passport
+                    </span>
+                    {inspectingDoc.passportDocUrl && (
+                      <a href={inspectingDoc.passportDocUrl} download="doctor-passport" className="text-[11px] text-cyan-300 hover:underline">
+                        Download
+                      </a>
+                    )}
+                  </div>
+                  {!inspectingDoc.passportDocUrl ? (
+                    <p className="text-slate-400">{inspectingDoc.passportNumber ? `Number only: ${inspectingDoc.passportNumber}` : 'No Passport file uploaded'}</p>
+                  ) : inspectingDoc.passportDocUrl.startsWith('data:application/pdf') ? (
+                    <iframe src={inspectingDoc.passportDocUrl} title="Passport Document" className="w-full h-40 rounded-lg bg-white" />
+                  ) : (
+                    <img src={inspectingDoc.passportDocUrl} alt="Passport Document" className="w-full h-40 object-contain rounded-lg bg-black/30" />
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3 pt-2 border-t border-white/10">
+              <div>
+                <label className="text-xs font-bold text-slate-300 block mb-1">
+                  Admin Verification / Rejection Note
+                </label>
+                <input
+                  type="text"
+                  value={reviewNotes}
+                  onChange={(e) => setReviewNotes(e.target.value)}
+                  placeholder="Optional verification remark or missing document reason..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleVerify(inspectingDoc.id, 'REJECTED', reviewNotes)}
+                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-red-500/20 text-red-300 border border-red-500/30 hover:bg-red-500/30 cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>Reject</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleVerify(inspectingDoc.id, 'VERIFIED', reviewNotes)}
+                  className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Approve & Verify</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

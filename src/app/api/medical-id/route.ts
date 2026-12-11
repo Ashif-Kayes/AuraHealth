@@ -70,7 +70,7 @@ export async function GET(req: Request) {
     }
 
     // Scenario B: Authenticated Patient Request
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized. Please sign in.' }, { status: 401 });
     }
@@ -120,7 +120,7 @@ export async function GET(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

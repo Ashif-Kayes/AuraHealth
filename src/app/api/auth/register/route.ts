@@ -1,6 +1,26 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { hashPassword, createSession } from '@/lib/auth';
+import { hashPassword } from '@/lib/auth';
+import { isHeicImageDataUrl, normalizeBrowserImageDataUrl } from '@/lib/image-normalize';
+
+function isValidMediaInput(value: unknown, allowPdf = false): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return (
+    /^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed) ||
+    (allowPdf && /^data:application\/pdf;base64,/i.test(trimmed)) ||
+    isHeicImageDataUrl(trimmed) ||
+    /^https?:\/\/\S+$/i.test(trimmed)
+  );
+}
+
+async function normalizeRegistrationDoc(rawUrl: string) {
+  const trimmed = await normalizeBrowserImageDataUrl(rawUrl.trim());
+  const mimeMatch = trimmed.match(/^data:([^;]+);base64,/i);
+  const fileType = mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg';
+  return { url: trimmed, fileType, fileSize: trimmed.length };
+}
 
 export async function POST(req: Request) {
   try {
@@ -11,8 +31,10 @@ export async function POST(req: Request) {
       password,
       role = 'PATIENT',
       phone,
+      avatar,
       // Doctor specific fields
       bmdcRegNum,
+      certificateUrl,
       specialization,
       department,
       degrees,
@@ -20,6 +42,11 @@ export async function POST(req: Request) {
       consultationFee,
       experienceYears,
       bio,
+      nidNumber,
+      nidDocUrl,
+      passportNumber,
+      passportDocUrl,
+      signatureUrl,
     } = body;
 
     if (!name || !email || !password) {
@@ -99,22 +126,32 @@ export async function POST(req: Request) {
 
     const hashedPassword = await hashPassword(password);
 
+    const normalizedAvatar = isValidMediaInput(avatar, false)
+      ? await normalizeBrowserImageDataUrl(avatar.trim())
+      : null;
+
     const user = await prisma.user.create({
       data: {
         name,
         email: email.toLowerCase().trim(),
         password: hashedPassword,
         phone,
+        avatar: normalizedAvatar,
         role: role === 'DOCTOR' ? 'DOCTOR' : 'PATIENT',
       },
     });
 
     let doctorProfile = null;
     if (role === 'DOCTOR') {
+      const normalizedCertificate = isValidMediaInput(certificateUrl, true)
+        ? (await normalizeRegistrationDoc(certificateUrl)).url
+        : null;
+
       doctorProfile = await prisma.doctorProfile.create({
         data: {
           userId: user.id,
           bmdcRegNum: bmdcRegNum.trim(),
+          certificateUrl: normalizedCertificate,
           specialization,
           department,
           degrees: degrees || 'MBBS',
@@ -125,6 +162,57 @@ export async function POST(req: Request) {
           verificationStatus: 'PENDING', // Strict rule: starts in PENDING status
         },
       });
+
+      // Store confidential Doctor identity documents & digital signature when provided during sign up
+      const cleanNidNum = typeof nidNumber === 'string' ? nidNumber.trim() : '';
+      if (isValidMediaInput(nidDocUrl, true) || cleanNidNum) {
+        const nid = isValidMediaInput(nidDocUrl, true)
+          ? await normalizeRegistrationDoc(nidDocUrl)
+          : { url: '', fileType: 'text/plain', fileSize: 0 };
+        await prisma.medicalDocument.create({
+          data: {
+            userId: user.id,
+            title: cleanNidNum || 'National ID',
+            category: 'DOCTOR_NID',
+            fileUrl: nid.url,
+            fileType: nid.fileType,
+            fileSize: nid.fileSize,
+            notes: 'Confidential doctor national id verification document.',
+          },
+        });
+      }
+
+      const cleanPassportNum = typeof passportNumber === 'string' ? passportNumber.trim() : '';
+      if (isValidMediaInput(passportDocUrl, true) || cleanPassportNum) {
+        const passport = isValidMediaInput(passportDocUrl, true)
+          ? await normalizeRegistrationDoc(passportDocUrl)
+          : { url: '', fileType: 'text/plain', fileSize: 0 };
+        await prisma.medicalDocument.create({
+          data: {
+            userId: user.id,
+            title: cleanPassportNum || 'Passport',
+            category: 'DOCTOR_PASSPORT',
+            fileUrl: passport.url,
+            fileType: passport.fileType,
+            fileSize: passport.fileSize,
+            notes: 'Confidential doctor passport verification document.',
+          },
+        });
+      }
+
+      if (isValidMediaInput(signatureUrl, false)) {
+        const sig = await normalizeRegistrationDoc(signatureUrl);
+        await prisma.medicalDocument.create({
+          data: {
+            userId: user.id,
+            title: 'Doctor Digital Signature',
+            category: 'DOCTOR_SIGNATURE',
+            fileUrl: sig.url,
+            fileType: sig.fileType,
+            fileSize: sig.fileSize,
+          },
+        });
+      }
 
       // Audit log (NFR-15)
       await prisma.auditLog.create({

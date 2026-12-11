@@ -17,8 +17,86 @@ import {
   ShieldCheck,
   Stethoscope,
   Sparkles,
+  Camera,
+  CreditCard,
+  FileCheck,
+  FileText,
+  PenTool,
+  Upload,
+  X,
 } from 'lucide-react';
 import { saveLoginEmail } from '@/lib/saved-emails';
+
+const SPECIALTY_DEPARTMENT_MAP: Array<{ specialization: string; label: string; department: string }> = [
+  { specialization: 'Cardiologist', label: 'Cardiologist (কার্ডিওলজিস্ট)', department: 'Cardiology' },
+  { specialization: 'Medicine Specialist', label: 'Medicine Specialist (মেডিসিন বিশেষজ্ঞ)', department: 'Medicine' },
+  { specialization: 'Gastroenterologist', label: 'Gastroenterologist (গ্যাস্ট্রোএন্টারোলজিস্ট)', department: 'Gastroenterology' },
+  { specialization: 'Neurologist', label: 'Neurologist (নিউরো মেডিসিন)', department: 'Neurology' },
+  { specialization: 'Pediatrician', label: 'Pediatrician (শিশু বিশেষজ্ঞ)', department: 'Pediatrics' },
+  { specialization: 'Gynecologist', label: 'Gynecologist (গাইনি বিশেষজ্ঞ)', department: 'Gynecology' },
+  { specialization: 'Dermatologist', label: 'Dermatologist (চর্ম ও যৌন)', department: 'Dermatology' },
+  { specialization: 'Orthopedic Surgeon', label: 'Orthopedic Surgeon (অর্থোপেডিকস)', department: 'Orthopedics' },
+  { specialization: 'ENT Specialist', label: 'ENT Specialist (নাক-কান-গলা)', department: 'ENT' },
+  { specialization: 'Psychiatrist', label: 'Psychiatrist (মানসিক রোগ)', department: 'Psychiatry' },
+];
+
+function readUploadDataUrl(file: File, allowPdf = false): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|svg|heic|heif|avif)$/i.test(file.name);
+    const isPdf = allowPdf && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
+    if (!isImage && !isPdf) {
+      reject(new Error(allowPdf ? 'সঠিক ইমেজ বা PDF ফাইল নির্বাচন করুন।' : 'সঠিক ইমেজ ফাইল নির্বাচন করুন।'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('ফাইল পড়া যায়নি।'));
+        return;
+      }
+      const rawDataUrl = reader.result;
+      // Compress large raster images client-side so 4+ uploads submit rapidly & never hit body limits
+      if (isImage && rawDataUrl.length > 250_000 && !/svg|heic|heif/i.test(file.type + file.name)) {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxDim = 1400;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              const scale = Math.min(maxDim / w, maxDim / h);
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(rawDataUrl);
+              return;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const compressed = canvas.toDataURL('image/jpeg', 0.84);
+            resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+          } catch {
+            resolve(rawDataUrl);
+          }
+        };
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
+        return;
+      }
+      resolve(rawDataUrl);
+    };
+    reader.onerror = () => reject(new Error('ফাইল আপলোড করতে সমস্যা হয়েছে।'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -33,12 +111,23 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
 
   // Doctor specific fields
+  const [avatar, setAvatar] = useState('');
   const [bmdcRegNum, setBmdcRegNum] = useState('');
+  const [certificateUrl, setCertificateUrl] = useState('');
+  const [certificateName, setCertificateName] = useState('');
   const [specialization, setSpecialization] = useState('Cardiologist');
   const [department, setDepartment] = useState('Cardiology');
   const [degrees, setDegrees] = useState('MBBS, FCPS');
+  const [experienceYears, setExperienceYears] = useState('5');
   const [hospital, setHospital] = useState('Dhaka Medical College & Hospital');
   const [consultationFee, setConsultationFee] = useState('1000');
+  const [nidNumber, setNidNumber] = useState('');
+  const [nidDocUrl, setNidDocUrl] = useState('');
+  const [nidFileName, setNidFileName] = useState('');
+  const [passportNumber, setPassportNumber] = useState('');
+  const [passportDocUrl, setPassportDocUrl] = useState('');
+  const [passportFileName, setPassportFileName] = useState('');
+  const [signatureUrl, setSignatureUrl] = useState('');
 
   // Step 2 Verification & Password fields
   const [verificationCode, setVerificationCode] = useState('');
@@ -54,10 +143,18 @@ export default function RegisterPage() {
   const [isSendingCode, setIsSendingCode] = useState<boolean>(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
-  // Status banners
+  // Status banners + scroll ref so errors are always visible immediately
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Support /auth/register?role=DOCTOR direct links
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('role')?.toUpperCase() === 'DOCTOR') {
+      setRole('DOCTOR');
+    }
+  }, []);
 
   // Countdown timer for resend
   useEffect(() => {
@@ -86,9 +183,23 @@ export default function RegisterPage() {
       return;
     }
 
-    if (role === 'DOCTOR' && !bmdcRegNum.trim()) {
-      setError('ডাক্তার অ্যাকাউন্টের জন্য BMDC রেজিস্ট্রেশন নম্বর দেওয়া আবশ্যক।');
-      return;
+    if (role === 'DOCTOR') {
+      if (!bmdcRegNum.trim()) {
+        setError('ডাক্তার অ্যাকাউন্টের জন্য BMDC রেজিস্ট্রেশন নম্বর দেওয়া আবশ্যক।');
+        return;
+      }
+      if (!certificateUrl) {
+        setError('অ্যাডমিন যাচাইয়ের জন্য BMDC ডিজিটাল সার্টিফিকেট আপলোড করুন।');
+        return;
+      }
+      if (!nidDocUrl && !passportDocUrl) {
+        setError('পরিচয় নিশ্চিত করতে অন্তত NID অথবা Passport ডকুমেন্ট আপলোড করুন।');
+        return;
+      }
+      if (!signatureUrl) {
+        setError('ই-প্রেসক্রিপশনের জন্য আপনার ডিজিটাল সিগনেচার (ছবি) আপলোড করুন।');
+        return;
+      }
     }
 
     setIsSendingCode(true);
@@ -177,12 +288,20 @@ export default function RegisterPage() {
       };
 
       if (role === 'DOCTOR') {
+        payload.avatar = avatar || undefined;
         payload.bmdcRegNum = bmdcRegNum.trim();
+        payload.certificateUrl = certificateUrl || undefined;
         payload.specialization = specialization;
         payload.department = department;
         payload.degrees = degrees;
+        payload.experienceYears = parseInt(experienceYears, 10) || 3;
         payload.hospital = hospital;
         payload.consultationFee = parseFloat(consultationFee) || 800;
+        payload.nidNumber = nidNumber.trim() || undefined;
+        payload.nidDocUrl = nidDocUrl || undefined;
+        payload.passportNumber = passportNumber.trim() || undefined;
+        payload.passportDocUrl = passportDocUrl || undefined;
+        payload.signatureUrl = signatureUrl || undefined;
       }
 
       const regRes = await fetch('/api/auth/register', {
@@ -396,20 +515,24 @@ export default function RegisterPage() {
                     </label>
                     <select
                       value={specialization}
-                      onChange={(e) => setSpecialization(e.target.value)}
+                      onChange={(e) => {
+                        const nextSpec = e.target.value;
+                        setSpecialization(nextSpec);
+                        const mapped = SPECIALTY_DEPARTMENT_MAP.find((item) => item.specialization === nextSpec);
+                        if (mapped) setDepartment(mapped.department);
+                      }}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-cyan-500"
                     >
-                      <option value="Cardiologist">Cardiologist (কার্ডিওলজিস্ট)</option>
-                      <option value="Medicine Specialist">Medicine Specialist (মেডিসিন বিশেষজ্ঞ)</option>
-                      <option value="Gastroenterologist">Gastroenterologist (গ্যাস্ট্রোএন্টারোলজিস্ট)</option>
-                      <option value="Neurologist">Neurologist (নিউরো মেডিসিন)</option>
-                      <option value="Pediatrician">Pediatrician (শিশু বিশেষজ্ঞ)</option>
-                      <option value="Gynecologist">Gynecologist (গাইনি বিশেষজ্ঞ)</option>
+                      {SPECIALTY_DEPARTMENT_MAP.map((item) => (
+                        <option key={item.specialization} value={item.specialization}>
+                          {item.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
                       ডিগ্রি (Degrees)
@@ -420,6 +543,19 @@ export default function RegisterPage() {
                       onChange={(e) => setDegrees(e.target.value)}
                       placeholder="MBBS, FCPS"
                       className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      অভিজ্ঞতা (Years)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={70}
+                      value={experienceYears}
+                      onChange={(e) => setExperienceYears(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
                     />
                   </div>
                   <div>
@@ -446,6 +582,292 @@ export default function RegisterPage() {
                     />
                   </div>
                 </div>
+
+                {/* Mandatory Admin Verification Documents */}
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-teal-700 dark:text-cyan-400">
+                      <FileCheck className="w-4 h-4" />
+                      <span>অ্যাডমিন ভেরিফিকেশন ডকুমেন্ট (Sign-up Checklist)</span>
+                    </div>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">গোপন ও নিরাপদ</span>
+                  </div>
+
+                  {/* Profile Photo + Digital Signature */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-white/10 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                          <Camera className="w-3.5 h-3.5 text-teal-500" />
+                          প্রোফাইল ছবি (Photo)
+                        </span>
+                        {avatar && (
+                          <button
+                            type="button"
+                            onClick={() => setAvatar('')}
+                            className="text-[10px] text-rose-500 hover:underline flex items-center gap-0.5"
+                          >
+                            <X className="w-3 h-3" /> মুছুন
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        {avatar && (
+                          <img src={avatar} alt="Doctor preview" className="w-10 h-10 rounded-xl object-cover border border-teal-500/30 shrink-0" />
+                        )}
+                        <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 dark:bg-cyan-500/10 hover:bg-teal-100 dark:hover:bg-cyan-500/20 text-teal-700 dark:text-cyan-300 border border-teal-200 dark:border-cyan-500/30 text-[11px] font-bold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{avatar ? 'ছবি পরিবর্তন' : 'ছবি আপলোড'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,.heic,.heif"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                setError('');
+                                setAvatar(await readUploadDataUrl(file, false));
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'ছবি পড়া যায়নি।');
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-white/10 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                          <PenTool className="w-3.5 h-3.5 text-emerald-500" />
+                          ডিজিটাল সিগনেচার *
+                        </span>
+                        {signatureUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setSignatureUrl('')}
+                            className="text-[10px] text-rose-500 hover:underline flex items-center gap-0.5"
+                          >
+                            <X className="w-3 h-3" /> মুছুন
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        {signatureUrl && (
+                          <div className="h-10 px-2 rounded-lg bg-white border border-slate-300 flex items-center shrink-0">
+                            <img src={signatureUrl} alt="Signature preview" className="h-8 w-auto object-contain" />
+                          </div>
+                        )}
+                        <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[11px] font-bold cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{signatureUrl ? 'স্বাক্ষর পরিবর্তন' : 'সিগনেচার আপলোড'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,.heic,.heif"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                setError('');
+                                setSignatureUrl(await readUploadDataUrl(file, false));
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'স্বাক্ষর পড়া যায়নি।');
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* BMDC Digital Certificate */}
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <FileText className="w-3.5 h-3.5 text-cyan-500" />
+                        BMDC সার্টিফিকেট (Image / PDF) *
+                      </span>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {certificateUrl ? certificateName || 'Certificate attached' : 'অ্যাডমিন যাচাইয়ের জন্য BMDC সনদ আপলোড করুন'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-50 dark:bg-cyan-500/15 hover:bg-cyan-100 dark:hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30 text-[11px] font-bold cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{certificateUrl ? 'Replace' : 'Upload BMDC Doc'}</span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf,.heic,.heif"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              setError('');
+                              setCertificateUrl(await readUploadDataUrl(file, true));
+                              setCertificateName(file.name);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : 'ফাইল পড়া যায়নি।');
+                            }
+                          }}
+                        />
+                      </label>
+                      {certificateUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCertificateUrl('');
+                            setCertificateName('');
+                          }}
+                          className="p-1.5 rounded-lg bg-rose-500/10 text-rose-500 hover:bg-rose-500/20"
+                          title="Remove certificate"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* NID & Passport */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-white/10 space-y-2">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                        NID নম্বর ও ডকুমেন্ট *
+                      </span>
+                      <input
+                        type="text"
+                        value={nidNumber}
+                        onChange={(e) => setNidNumber(e.target.value)}
+                        placeholder="NID Number"
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-[11px]"
+                      />
+                      <div className="flex items-center gap-2">
+                        <label className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 text-[11px] font-bold cursor-pointer truncate">
+                          <Upload className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{nidDocUrl ? nidFileName || 'NID Added ✓' : 'Upload NID'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf,.heic,.heif"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                setError('');
+                                setNidDocUrl(await readUploadDataUrl(file, true));
+                                setNidFileName(file.name);
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'NID পড়া যায়নি।');
+                              }
+                            }}
+                          />
+                        </label>
+                        {nidDocUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNidDocUrl('');
+                              setNidFileName('');
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-500/10 text-rose-500"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-white/10 space-y-2">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <CreditCard className="w-3.5 h-3.5 text-cyan-500" />
+                        Passport (ঐচ্ছিক / যদি থাকে)
+                      </span>
+                      <input
+                        type="text"
+                        value={passportNumber}
+                        onChange={(e) => setPassportNumber(e.target.value)}
+                        placeholder="Passport Number"
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-[11px]"
+                      />
+                      <div className="flex items-center gap-2">
+                        <label className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 text-[11px] font-bold cursor-pointer truncate">
+                          <Upload className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{passportDocUrl ? passportFileName || 'Passport Added ✓' : 'Upload Passport'}</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf,.heic,.heif"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                setError('');
+                                setPassportDocUrl(await readUploadDataUrl(file, true));
+                                setPassportFileName(file.name);
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Passport পড়া যায়নি।');
+                              }
+                            }}
+                          />
+                        </label>
+                        {passportDocUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPassportDocUrl('');
+                              setPassportFileName('');
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-500/10 text-rose-500"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {role === 'DOCTOR' && (
+              <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-white/10 space-y-2">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  ডাক্তার সাইন-আপ প্রস্তুতি (কোড পাঠানোর আগে নিশ্চিত করুন):
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                  {[
+                    { ok: Boolean(bmdcRegNum.trim()), label: 'BMDC নম্বর' },
+                    { ok: Boolean(certificateUrl), label: 'BMDC সার্টিফিকেট' },
+                    { ok: Boolean(nidDocUrl || passportDocUrl), label: 'NID বা Passport' },
+                    { ok: Boolean(signatureUrl), label: 'ডিজিটাল সিগনেচার' },
+                  ].map((item) => (
+                    <span
+                      key={item.label}
+                      className={`px-2 py-0.5 rounded-md border ${
+                        item.ok
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                          : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                      }`}
+                    >
+                      {item.ok ? '✓' : '•'} {item.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400 text-xs font-semibold">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                <span>{error}</span>
               </div>
             )}
 
@@ -626,6 +1048,13 @@ export default function RegisterPage() {
                 </div>
               </div>
             </div>
+
+            {error && (
+              <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400 text-xs font-semibold">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                <span>{error}</span>
+              </div>
+            )}
 
             <button
               type="submit"

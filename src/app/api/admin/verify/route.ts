@@ -4,7 +4,7 @@ import { getCurrentUser } from '@/lib/auth';
 
 export async function POST(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user || user.role !== 'ADMIN' || user.email.toLowerCase().trim() !== 'ashifsarkar28@gmail.com') {
       return NextResponse.json({ error: 'Unauthorized: Admin privileges required' }, { status: 403 });
     }
