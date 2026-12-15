@@ -155,6 +155,22 @@ function DoctorsContent() {
     return () => { cancelled = true; };
   }, [bookingDoc?.id, selectedDate]);
 
+  useEffect(() => {
+    if (!bookingDoc) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setBookingDoc(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [bookingDoc]);
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchDoctors();
@@ -169,6 +185,7 @@ function DoctorsContent() {
     setSelectedSlot(day ? parseDoctorSchedule(doc.timeSlots, doc.availableDays)[day][0] || '' : '');
     setBookingError('');
     setBookingSuccess('');
+    setProblemDescription('');
     setSelectedRxIds([]);
     setUploadedRxFiles([]);
 
@@ -461,9 +478,15 @@ function DoctorsContent() {
 
       {/* Booking Slot Modal (FR-08, NFR-03) */}
       {bookingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-md p-6 rounded-3xl glass-card border border-white/20 bg-slate-900 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
+        <div
+          onClick={() => !bookingLoading && setBookingDoc(null)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl glass-card border border-white/20 bg-slate-900 shadow-2xl overflow-hidden"
+          >
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-white/10">
               <div>
                 <h3 className="text-base font-bold text-white">Book Appointment Slot</h3>
                 <p className="text-xs text-slate-400">
@@ -471,28 +494,35 @@ function DoctorsContent() {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setBookingDoc(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white"
+                aria-label="Close booking modal"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {bookingError && (
-              <div className="p-3 mb-4 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{bookingError}</span>
+            {(bookingError || bookingSuccess) && (
+              <div className="shrink-0 px-5 pt-3 space-y-2">
+                {bookingError && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{bookingError}</span>
+                  </div>
+                )}
+
+                {bookingSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{bookingSuccess}</span>
+                  </div>
+                )}
               </div>
             )}
 
-            {bookingSuccess && (
-              <div className="p-3 mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{bookingSuccess}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleBookAppointment} className="space-y-4">
+            <form onSubmit={handleBookAppointment} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
               {familyMembers.length > 0 && (
                 <div>
                   <label className="text-xs font-semibold text-cyan-300 block mb-1">
@@ -557,7 +587,7 @@ function DoctorsContent() {
                         key={trimmed}
                         type="button"
                         onClick={() => setSelectedSlot(trimmed)}
-                        className={`py-2 px-3 rounded-xl text-left border transition-all ${
+                        className={`py-2 px-3 rounded-xl text-left border transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
                             : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
@@ -659,29 +689,32 @@ function DoctorsContent() {
                   </div>
                 )}
               </div>
-
-              <div className="p-3 rounded-xl bg-slate-950/60 border border-white/5 flex items-center justify-between text-xs">
-                <span className="text-slate-400">Consultation Fee</span>
-                <span className="font-bold text-emerald-400 text-sm">
-                  {formatCurrencyBDT(bookingDoc.consultationFee)}
-                </span>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setBookingDoc(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/10 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={bookingLoading || availabilityLoading || !selectedSlot || bookingSlots.length === 0}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  {bookingLoading ? 'Sending Request...' : 'Send Booking Request'}
-                </button>
+              <div className="shrink-0 px-5 py-4 border-t border-white/10 bg-slate-950/70 space-y-3">
+                <div className="p-3 rounded-xl bg-slate-900/80 border border-white/10 flex items-center justify-between text-xs">
+                  <span className="text-slate-400">Consultation Fee</span>
+                  <span className="font-bold text-emerald-400 text-sm">
+                    {formatCurrencyBDT(bookingDoc.consultationFee)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setBookingDoc(null)}
+                    className="px-4 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={bookingLoading || availabilityLoading || !selectedSlot || bookingSlots.length === 0}
+                    className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    {bookingLoading ? 'Sending Request...' : 'Send Booking Request'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

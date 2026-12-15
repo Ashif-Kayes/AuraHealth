@@ -289,6 +289,16 @@ html.light textarea:not(.keep-dark) {
   border-color: #cbd5e1 !important;
 }
 
+html:not(.light) input[type="time"],
+html:not(.light) input[type="date"] {
+  color-scheme: dark;
+}
+
+html.light input[type="time"],
+html.light input[type="date"] {
+  color-scheme: light;
+}
+
 html.light select:not(.keep-dark) option {
   background-color: #ffffff !important;
   color: #0f172a !important;

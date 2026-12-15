@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
@@ -51,6 +51,26 @@ const DEPARTMENT_OPTIONS = [
 
 const MORNING_PRESET = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM'];
 const EVENING_PRESET = ['05:00 PM', '06:00 PM', '07:00 PM', '08:00 PM'];
+const QUICK_SLOT_OPTIONS = [
+  '08:00 AM',
+  '09:00 AM',
+  '09:30 AM',
+  '10:00 AM',
+  '10:30 AM',
+  '11:00 AM',
+  '11:30 AM',
+  '12:00 PM',
+  '02:00 PM',
+  '03:00 PM',
+  '04:00 PM',
+  '04:30 PM',
+  '05:00 PM',
+  '06:00 PM',
+  '07:00 PM',
+  '08:00 PM',
+  '09:00 PM',
+  '10:00 PM',
+];
 const FALLBACK_DOCTOR_AVATAR = 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200';
 
 interface DoctorAnalytics {
@@ -65,7 +85,7 @@ interface DoctorAnalytics {
 function timeLabel(value: string) {
   const [hourText, minute] = value.split(':');
   const hour = Number(hourText);
-  return `${hour % 12 || 12}:${minute} ${hour >= 12 ? 'PM' : 'AM'}`;
+  return `${String(hour % 12 || 12).padStart(2, '0')}:${minute} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
 function timeInputValue(label: string) {
@@ -133,6 +153,8 @@ export default function DoctorProfileSettingsPage() {
   // Schedule
   const [schedule, setSchedule] = useState<WeeklySchedule>(emptyWeeklySchedule());
   const [draftTimes, setDraftTimes] = useState<Record<string, string>>({});
+  const [quickPickerDay, setQuickPickerDay] = useState<WeekDay | null>(null);
+  const timeInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [bookingMode, setBookingMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
   const [maxPerSlot, setMaxPerSlot] = useState('8');
 
@@ -232,17 +254,33 @@ export default function DoctorProfileSettingsPage() {
     window.dispatchEvent(new Event('aura_auth_change'));
   };
 
-  const addTime = (day: WeekDay) => {
-    const value = draftTimes[day];
-    if (!value) return;
-    const label = timeLabel(value);
+  const addSlotLabel = (day: WeekDay, label: string) => {
+    setError('');
+    if (schedule[day].includes(label)) {
+      setSuccess(`${label} is already added for ${day}.`);
+      return;
+    }
     setSchedule((prev) => ({
       ...prev,
       [day]: prev[day].includes(label)
         ? prev[day]
         : [...prev[day], label].sort((a, b) => timeInputValue(a).localeCompare(timeInputValue(b))),
     }));
+    setSuccess(`Added ${label} to ${day}. Click "Save Schedule" to save.`);
+  };
+
+  const addTime = (day: WeekDay) => {
+    const value = draftTimes[day];
+    if (!value) {
+      setQuickPickerDay((prev) => (prev === day ? null : day));
+      timeInputRefs.current[day]?.focus();
+      setError('');
+      return;
+    }
+    const label = timeLabel(value);
+    addSlotLabel(day, label);
     setDraftTimes((prev) => ({ ...prev, [day]: '' }));
+    setQuickPickerDay(null);
   };
 
   const applyPresetToDay = (day: WeekDay, preset: string[]) => {
@@ -887,22 +925,75 @@ export default function DoctorProfileSettingsPage() {
 
                       <div className="flex items-center gap-1.5">
                         <input
+                          ref={(el) => {
+                            timeInputRefs.current[day] = el;
+                          }}
                           type="time"
                           aria-label={`Add time for ${day}`}
                           value={draftTimes[day] || ''}
                           onChange={(e) => setDraftTimes((prev) => ({ ...prev, [day]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addTime(day);
+                            }
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-white/10 text-xs text-white focus:outline-none focus:border-emerald-500"
                         />
                         <button
                           type="button"
                           onClick={() => addTime(day)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            draftTimes[day]
+                              ? 'bg-emerald-500 text-slate-950 hover:brightness-110 shadow-sm shadow-emerald-500/20'
+                              : quickPickerDay === day
+                                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                                : 'bg-white/10 hover:bg-white/20 text-white'
+                          }`}
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          Add
+                          {draftTimes[day] ? 'Add' : quickPickerDay === day ? 'Close' : 'Add'}
                         </button>
                       </div>
                     </div>
+
+                    {quickPickerDay === day && (
+                      <div className="rounded-xl border border-cyan-500/25 bg-slate-950/60 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-cyan-300">
+                            {day}-র জন্য একটি টাইম সিলেক্ট করুন (অথবা বক্সে কাস্টম সময় লিখে Add দিন):
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setQuickPickerDay(null)}
+                            className="text-slate-400 hover:text-white cursor-pointer"
+                            aria-label="Close time picker"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {QUICK_SLOT_OPTIONS.map((slot) => {
+                            const exists = schedule[day].includes(slot);
+                            return (
+                              <button
+                                key={slot}
+                                type="button"
+                                disabled={exists}
+                                onClick={() => addSlotLabel(day, slot)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
+                                  exists
+                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300/60 cursor-not-allowed'
+                                    : 'bg-white/5 hover:bg-emerald-500/20 border-white/10 hover:border-emerald-500/40 text-slate-200 cursor-pointer'
+                                }`}
+                              >
+                                {exists ? `✓ ${slot}` : `+ ${slot}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-1.5">
                       {schedule[day].length === 0 ? (
