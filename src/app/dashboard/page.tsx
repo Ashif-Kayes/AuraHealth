@@ -69,6 +69,15 @@ export default function DashboardPage() {
   const [reschedulingDocAptId, setReschedulingDocAptId] = useState<string | null>(null);
   const [rescheduleNotice, setRescheduleNotice] = useState('');
   const [clearingCancelled, setClearingCancelled] = useState(false);
+  const [invitedConsults, setInvitedConsults] = useState<
+    Array<{
+      appointmentId: string;
+      roleTag: 'RELATIVE' | 'SPECIALIST';
+      invitedByName: string;
+      specialtyLabel: string;
+      appointment: AppointmentData;
+    }>
+  >([]);
 
   const pickUpcomingAppointment = (apps: AppointmentData[], currentNow = new Date()): AppointmentData | null => {
     const activeList = apps.filter((a) => a.status === 'CONFIRMED' || a.status === 'PENDING');
@@ -276,26 +285,26 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.role]);
 
-  // Light Patient sync when waiting in a live queue so token updates & "Your Turn!" light up automatically
+  // Light Patient sync when waiting in a live queue or watching for relative call invites
   useEffect(() => {
     if (user?.role !== 'PATIENT') return;
     const hasActiveQueue = appointments.some(
       (a) => a.status === 'CONFIRMED' || a.status === 'PENDING'
     );
-    if (!hasActiveQueue) return;
+    const intervalMs = hasActiveQueue || invitedConsults.length > 0 ? 4000 : 8000;
     const syncPatient = () => {
       if (document.visibilityState === 'visible') {
         loadAppointments('PATIENT', activeProfile?.id || null);
       }
     };
-    const interval = setInterval(syncPatient, 4000);
+    const interval = setInterval(syncPatient, intervalMs);
     window.addEventListener('focus', syncPatient);
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', syncPatient);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.role, appointments.length, activeProfile?.id]);
+  }, [user?.role, appointments.length, invitedConsults.length, activeProfile?.id]);
 
   const loadAppointments = async (role: string, profileId?: string | null) => {
     try {
@@ -303,6 +312,12 @@ export default function DashboardPage() {
         role === 'PATIENT' ? appendFamilyQueryParam('/api/appointments', profileId) : '/api/appointments';
       const appRes = await fetch(url);
       const appData = await appRes.json();
+      if (Array.isArray(appData.invitedConsults)) {
+        setInvitedConsults(appData.invitedConsults);
+        appData.invitedConsults.slice(0, 3).forEach((inv: { appointmentId: string }) => {
+          router.prefetch(`/consult/${inv.appointmentId}`);
+        });
+      }
       if (appData.appointments) {
         setAppointments(appData.appointments);
         try {
@@ -519,6 +534,45 @@ export default function DashboardPage() {
             </Link>
           </div>
         </div>
+
+        {/* Incoming Specialist Consult Invites for Doctor */}
+        {invitedConsults.length > 0 && (
+          <div className="p-5 sm:p-6 rounded-3xl glass-card border border-cyan-500/35 bg-gradient-to-r from-cyan-950/60 to-emerald-950/40 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-cyan-300">
+              <Stethoscope className="w-4 h-4" />
+              <span>Senior Specialist Call Invites ({invitedConsults.length})</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {invitedConsults.map((inv) => (
+                <div
+                  key={inv.appointmentId}
+                  className="p-4 rounded-2xl bg-slate-900/75 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
+                      Invited by {inv.invitedByName}
+                    </span>
+                    <p className="text-sm font-bold text-white truncate">
+                      Patient: {inv.appointment.patient?.name || 'Patient'}
+                    </p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {inv.appointment.appointmentDate} · {inv.appointment.timeSlot} · {inv.specialtyLabel}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/consult/${inv.appointmentId}`}
+                    prefetch={true}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span>Join Call</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Doctor Appointments */}
         <div className="p-5 sm:p-6 rounded-3xl glass-card border border-white/10 bg-slate-900/40 space-y-4">
@@ -1140,6 +1194,46 @@ export default function DashboardPage() {
           </a>
         </div>
       </div>
+
+      {/* Incoming Family / Relative Video Call Invites */}
+      {invitedConsults.length > 0 && (
+        <div className="p-5 sm:p-6 rounded-3xl glass-card border border-cyan-500/35 bg-gradient-to-r from-cyan-950/60 to-emerald-950/40 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-extrabold text-cyan-300">
+            <Users className="w-4 h-4" />
+            <span>Live Relative Video Call Invites ({invitedConsults.length})</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {invitedConsults.map((inv) => (
+              <div
+                key={inv.appointmentId}
+                className="p-4 rounded-2xl bg-slate-900/75 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <span className="inline-block px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                    {inv.invitedByName} invited you as Relative
+                  </span>
+                  <p className="text-sm font-bold text-white truncate">
+                    Dr. {inv.appointment.doctor?.user?.name?.replace(/^Dr\.\s*/i, '') || 'Doctor'} (
+                    {inv.appointment.doctor?.specialization || 'Specialist'})
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {inv.appointment.appointmentDate} · {inv.appointment.timeSlot}
+                  </p>
+                </div>
+                <Link
+                  href={`/consult/${inv.appointmentId}`}
+                  prefetch={true}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Join Call as Relative</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Multi-Doctor Requests & Teleconsultations (Pending & Confirmed) */}
       {(() => {

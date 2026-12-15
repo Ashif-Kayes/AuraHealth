@@ -60,6 +60,7 @@ export default function ConsultationPage() {
   const [showBrief, setShowBrief] = useState(false);
   const [queueBusy, setQueueBusy] = useState(false);
   const [queueNotice, setQueueNotice] = useState('');
+  const [participantRole, setParticipantRole] = useState<'DOCTOR' | 'PATIENT' | 'RELATIVE' | 'SPECIALIST'>('PATIENT');
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(() => new Date());
 
@@ -69,10 +70,14 @@ export default function ConsultationPage() {
   }, []);
 
   const fetchSignalState = useCallback(
-    async (withBrief = false) => {
+    async (withBrief = false, withAppointment = false) => {
       try {
+        const qs = new URLSearchParams();
+        if (withBrief) qs.set('includeBrief', '1');
+        if (withAppointment) qs.set('includeAppointment', '1');
+        const queryStr = qs.toString() ? `?${qs.toString()}` : '';
         const res = await fetch(
-          `/api/consult/${encodeURIComponent(appointmentId)}/signal${withBrief ? '?includeBrief=1' : ''}`,
+          `/api/consult/${encodeURIComponent(appointmentId)}/signal${queryStr}`,
           { cache: 'no-store' }
         );
         if (!res.ok) return;
@@ -82,6 +87,8 @@ export default function ConsultationPage() {
         if (Array.isArray(data.queueTokens)) setQueueTokens(data.queueTokens);
         if (typeof data.extendedMinutes === 'number') setExtendedMinutes(data.extendedMinutes);
         if (data.patientBrief) setPatientBrief(data.patientBrief);
+        if (data.participantRole) setParticipantRole(data.participantRole);
+        if (data.appointment) setAppointment((prev) => prev || data.appointment);
       } catch {}
     },
     [appointmentId]
@@ -137,14 +144,21 @@ export default function ConsultationPage() {
         setCurrentUser(userData.user);
         writeCachedUser(userData.user);
 
+        let foundApt: AppointmentData | null = null;
         if (appData.appointments) {
-          const match = appData.appointments.find((a: AppointmentData) => a.id === appointmentId);
-          if (match) {
-            setAppointment(match);
-            if (match.queueInfo) setQueueInfo(match.queueInfo);
-          }
+          foundApt = appData.appointments.find((a: AppointmentData) => a.id === appointmentId) || null;
         }
-        await fetchSignalState(userData.user.role === 'DOCTOR');
+        if (!foundApt && Array.isArray(appData.invitedConsults)) {
+          const inv = appData.invitedConsults.find(
+            (i: { appointmentId: string; appointment?: AppointmentData }) => i.appointmentId === appointmentId
+          );
+          if (inv?.appointment) foundApt = inv.appointment;
+        }
+        if (foundApt) {
+          setAppointment(foundApt);
+          if (foundApt.queueInfo) setQueueInfo(foundApt.queueInfo);
+        }
+        await fetchSignalState(userData.user.role === 'DOCTOR', !foundApt);
       } catch (err) {
         console.error('Init consultation error:', err);
       } finally {
@@ -238,6 +252,8 @@ export default function ConsultationPage() {
   }
 
   const isDoctor = currentUser.role === 'DOCTOR';
+  const isPrimaryDoctor = participantRole === 'DOCTOR';
+  const isGuestUser = participantRole === 'RELATIVE' || participantRole === 'SPECIALIST';
   const access =
     serverAccess ||
     getConsultationAccessStatus(
@@ -418,16 +434,28 @@ export default function ConsultationPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BackButton label="Dashboard" href="/dashboard" />
-        {queueInfo?.serialNumber && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-extrabold text-emerald-300">
-            <span>Token #{queueInfo.serialNumber} Active</span>
-            {extendedMinutes > 0 && <span className="text-cyan-300">(+{extendedMinutes}m)</span>}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {isGuestUser && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-xs font-extrabold text-cyan-300">
+              <Users className="w-3.5 h-3.5" />
+              <span>
+                {participantRole === 'SPECIALIST'
+                  ? 'Joined as Senior Specialist Doctor'
+                  : 'Joined as Patient Relative'}
+              </span>
+            </span>
+          )}
+          {queueInfo?.serialNumber && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-extrabold text-emerald-300">
+              <span>Token #{queueInfo.serialNumber} Active</span>
+              {extendedMinutes > 0 && <span className="text-cyan-300">(+{extendedMinutes}m)</span>}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Doctor Live Queue Controls + In-Call Patient Brief */}
-      {isDoctor && (
+      {isPrimaryDoctor && (
         <div className="p-4 sm:p-5 rounded-3xl glass-card border border-white/10 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -573,7 +601,50 @@ export default function ConsultationPage() {
         </div>
       )}
 
-      <VideoConsultation appointment={appointment} currentUser={currentUser} />
+      {participantRole === 'SPECIALIST' && patientBrief && (
+        <div className="p-4 sm:p-5 rounded-3xl glass-card border border-cyan-500/25 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-cyan-300 inline-flex items-center gap-1.5">
+              <Stethoscope className="w-4 h-4" />
+              <span>Specialist Consultation Case Summary</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowBrief((v) => !v)}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 text-white border border-white/15 cursor-pointer"
+            >
+              {showBrief ? 'Hide Case Brief' : 'View Patient Brief'}
+            </button>
+          </div>
+          {showBrief && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-1">
+                <p className="font-bold text-white">{patientBrief.name}</p>
+                <p className="text-slate-400">
+                  {patientBrief.bloodGroup || 'O+'} · {patientBrief.gender || 'Patient'}
+                </p>
+                <p className="text-slate-300">Allergies: {patientBrief.allergies || 'None listed'}</p>
+                <p className="text-slate-300">Chronic: {patientBrief.chronicConditions || 'None'}</p>
+              </div>
+              <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-1">
+                <p className="font-bold text-cyan-300">Chief Complaint & Prior Rx</p>
+                <p className="text-slate-300 italic">
+                  &quot;{appointment.problemDescription || 'Online Consultation'}&quot;
+                </p>
+                <p className="text-slate-400">
+                  Meds: {patientBrief.currentMedications || 'None'} · {patientBrief.priorPrescriptions.length} Prior Rx
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <VideoConsultation
+        appointment={appointment}
+        currentUser={currentUser}
+        participantRole={participantRole}
+      />
     </div>
   );
 }

@@ -25,14 +25,59 @@ import {
   Headphones,
   Check,
   X,
+  UserPlus,
+  Search,
+  Copy,
+  Trash2,
+  Stethoscope,
+  Users,
 } from 'lucide-react';
 import Link from 'next/link';
 import { AppointmentData, UserSession } from '@/lib/types';
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
 
+export type ConsultParticipantRole = 'DOCTOR' | 'PATIENT' | 'RELATIVE' | 'SPECIALIST';
+
 interface Props {
   appointment: AppointmentData;
   currentUser: UserSession;
+  participantRole?: ConsultParticipantRole;
+}
+
+interface RemoteParticipantMeta {
+  userId: string;
+  peerId: string | null;
+  name: string;
+  roleLabel: string;
+  roleTag: string;
+  isSelf: boolean;
+}
+
+interface RemoteVideoTile {
+  peerId: string;
+  userId: string;
+  name: string;
+  roleLabel: string;
+  roleTag: string;
+  stream: MediaStream;
+}
+
+interface InvitedGuestInfo {
+  docId: string;
+  userId: string;
+  roleTag: 'RELATIVE' | 'SPECIALIST';
+  guestName: string;
+  guestEmail: string;
+  specialtyLabel: string;
+  peerId: string | null;
+}
+
+interface InviteCandidate {
+  userId: string;
+  name: string;
+  email: string;
+  subtitle: string;
+  roleTag: 'RELATIVE' | 'SPECIALIST';
 }
 
 interface ChatMessage {
@@ -178,7 +223,50 @@ function formatDuration(seconds: number) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default function VideoConsultation({ appointment, currentUser }: Props) {
+function ExtraRemoteVideo({
+  tile,
+  sinkId,
+}: {
+  tile: RemoteVideoTile;
+  sinkId: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current as
+      | (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> })
+      | null;
+    if (!el) return;
+    el.srcObject = tile.stream;
+    el.muted = false;
+    if (sinkId && sinkId !== 'default' && typeof el.setSinkId === 'function') {
+      void el.setSinkId(sinkId).catch(() => {});
+    }
+    void el.play().catch(() => {
+      el.muted = true;
+      void el.play().catch(() => {});
+      const unlock = () => {
+        if (!videoRef.current) return;
+        videoRef.current.muted = false;
+        void videoRef.current.play().catch(() => {});
+      };
+      window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+      window.addEventListener('touchstart', unlock, { once: true, passive: true });
+    });
+  }, [tile.stream, sinkId]);
+
+  return (
+    <div className="relative w-full h-full min-h-[160px] bg-slate-950 rounded-2xl overflow-hidden border border-white/15">
+      <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
+      <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-left">
+        <div className="text-[11px] font-bold text-white leading-tight">{tile.name}</div>
+        <div className="text-[10px] font-semibold text-cyan-300">{tile.roleLabel}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function VideoConsultation({ appointment, currentUser, participantRole }: Props) {
   const [videoEnabled, setVideoEnabled] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [hasRealVideo, setHasRealVideo] = useState(false);
@@ -204,6 +292,16 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const [audioNotice, setAudioNotice] = useState<string>('');
   const [chatStatus, setChatStatus] = useState('Connecting chat…');
   const [reconnectTick, setReconnectTick] = useState(0);
+  const [remoteTiles, setRemoteTiles] = useState<RemoteVideoTile[]>([]);
+  const [invitedGuests, setInvitedGuests] = useState<InvitedGuestInfo[]>([]);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [inviteCandidates, setInviteCandidates] = useState<InviteCandidate[]>([]);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteBusyId, setInviteBusyId] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState('');
+  const [inviteSuccess, setInviteSuccess] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Chat states
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -225,6 +323,11 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const dummyCleanupRef = useRef<(() => void) | null>(null);
   const peerRef = useRef<Peer | null>(null);
   const callRef = useRef<MediaConnection | null>(null);
+  const peerCallsRef = useRef<Map<string, MediaConnection>>(new Map());
+  const peerChatsRef = useRef<Map<string, DataConnection>>(new Map());
+  const dialedAtRef = useRef<Map<string, number>>(new Map());
+  const remoteTileMapRef = useRef<Map<string, RemoteVideoTile>>(new Map());
+  const participantsMetaRef = useRef<RemoteParticipantMeta[]>([]);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const chatConnectionRef = useRef<DataConnection | null>(null);
   const teardownRef = useRef<() => void>(() => {});
@@ -481,15 +584,38 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       }
     }
 
-    const pc = callRef.current?.peerConnection;
-    if (!pc) return;
-    const audioSender =
-      pc.getSenders().find((s) => s.track?.kind === 'audio') ||
-      pc.getTransceivers?.().find((t) => t.receiver?.track?.kind === 'audio')?.sender ||
-      pc.getSenders().find((s) => !s.track);
-    if (audioSender && audioSender.track !== liveAudio) {
-      await audioSender.replaceTrack(liveAudio).catch(() => {});
-    }
+    const activeCalls = new Set<MediaConnection>();
+    if (callRef.current) activeCalls.add(callRef.current);
+    peerCallsRef.current.forEach((c) => activeCalls.add(c));
+
+    await Promise.all(
+      Array.from(activeCalls).map(async (c) => {
+        const pc = c.peerConnection;
+        if (!pc) return;
+        const audioSender =
+          pc.getSenders().find((s) => s.track?.kind === 'audio') ||
+          pc.getTransceivers?.().find((t) => t.receiver?.track?.kind === 'audio')?.sender ||
+          pc.getSenders().find((s) => !s.track);
+        if (audioSender && audioSender.track !== liveAudio) {
+          await audioSender.replaceTrack(liveAudio).catch(() => {});
+        }
+      })
+    );
+  }, []);
+
+  const syncOutgoingVideoTrack = useCallback(async (newVideoTrack: MediaStreamTrack) => {
+    const activeCalls = new Set<MediaConnection>();
+    if (callRef.current) activeCalls.add(callRef.current);
+    peerCallsRef.current.forEach((c) => activeCalls.add(c));
+
+    await Promise.all(
+      Array.from(activeCalls).map(async (c) => {
+        const sender = c.peerConnection?.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender && sender.track !== newVideoTrack) {
+          await sender.replaceTrack(newVideoTrack).catch(() => {});
+        }
+      })
+    );
   }, []);
 
   const playRemoteStream = useCallback(async (stream: MediaStream) => {
@@ -542,32 +668,81 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     let disposed = false;
 
     const isDoctor = currentUser.role === 'DOCTOR';
-    const sessionPeerId = `aura-${appointment.id}-${isDoctor ? 'doc' : 'pat'}-${Math.random()
+    const sessionRoleCode =
+      participantRole === 'SPECIALIST'
+        ? 'spec'
+        : participantRole === 'RELATIVE'
+          ? 'rel'
+          : isDoctor
+            ? 'doc'
+            : 'pat';
+    const sessionPeerId = `aura-${appointment.id}-${sessionRoleCode}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;
 
     let peerReadyAt = 0;
-    let callAttemptedAt = 0;
+
+    const syncRemoteTilesState = () => {
+      const tiles = Array.from(remoteTileMapRef.current.values());
+      setRemoteTiles(tiles);
+      const anyConnected = tiles.length > 0;
+      setConnected(anyConnected);
+      if (anyConnected) {
+        setConnectionStatus('Connected');
+        const primaryStream = tiles[0].stream;
+        if (remoteStreamRef.current !== primaryStream) {
+          void playRemoteStream(primaryStream);
+        }
+      } else {
+        detachVideoStream(remoteVideoRef.current);
+        remoteStreamRef.current = null;
+      }
+    };
+
+    const closePeerCall = (peerId: string) => {
+      const existing = peerCallsRef.current.get(peerId);
+      if (existing) {
+        try {
+          existing.close();
+        } catch {}
+        peerCallsRef.current.delete(peerId);
+      }
+      if (callRef.current?.peer === peerId) {
+        callRef.current = null;
+      }
+      if (remoteTileMapRef.current.delete(peerId)) {
+        syncRemoteTilesState();
+      }
+      dialedAtRef.current.delete(peerId);
+    };
 
     const closeCurrentCall = () => {
       if (callTimeout) {
         clearTimeout(callTimeout);
         callTimeout = null;
       }
+      Array.from(peerCallsRef.current.keys()).forEach((pid) => closePeerCall(pid));
       if (callRef.current) {
         try {
           callRef.current.close();
         } catch {}
         callRef.current = null;
       }
+      remoteTileMapRef.current.clear();
+      setRemoteTiles([]);
     };
 
     const bindChatConnection = (connection: DataConnection) => {
-      if (chatConnectionRef.current && chatConnectionRef.current !== connection && chatConnectionRef.current.open) {
+      const remotePid = connection.peer;
+      const existing = peerChatsRef.current.get(remotePid);
+      if (existing && existing !== connection && existing.open) {
         connection.close();
         return;
       }
-      chatConnectionRef.current = connection;
+      peerChatsRef.current.set(remotePid, connection);
+      if (!chatConnectionRef.current || !chatConnectionRef.current.open) {
+        chatConnectionRef.current = connection;
+      }
       connection.on('open', () => {
         if (chatTimeout) clearTimeout(chatTimeout);
         if (!disposed) setChatStatus('Chat connected');
@@ -578,99 +753,136 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       });
       connection.on('close', () => {
         if (chatTimeout) clearTimeout(chatTimeout);
-        if (chatConnectionRef.current === connection) chatConnectionRef.current = null;
-        if (!disposed) setChatStatus('Live relay chat active');
+        if (peerChatsRef.current.get(remotePid) === connection) peerChatsRef.current.delete(remotePid);
+        if (chatConnectionRef.current === connection) {
+          const fallbackConn = Array.from(peerChatsRef.current.values()).find((c) => c.open) || null;
+          chatConnectionRef.current = fallbackConn;
+        }
+        if (!disposed) {
+          const anyOpen = Array.from(peerChatsRef.current.values()).some((c) => c.open);
+          setChatStatus(anyOpen ? 'Chat connected' : 'Live relay chat active');
+        }
       });
       connection.on('error', () => {
         if (chatTimeout) clearTimeout(chatTimeout);
+        if (peerChatsRef.current.get(remotePid) === connection) peerChatsRef.current.delete(remotePid);
         if (chatConnectionRef.current === connection) chatConnectionRef.current = null;
         if (!disposed) setChatStatus('Live relay chat active');
       });
     };
 
-    const acceptCall = (call: MediaConnection) => {
-      if (callRef.current && callRef.current !== call) {
-        // Replace dead/non-open call with the newest incoming/outgoing call
-        if (callRef.current.open && isConnectedRef.current) {
+    const acceptCall = (call: MediaConnection, metaOverride?: RemoteParticipantMeta) => {
+      const remotePid = call.peer;
+      const existing = peerCallsRef.current.get(remotePid);
+      if (existing && existing !== call) {
+        if (existing.open && remoteTileMapRef.current.has(remotePid)) {
           call.close();
           return;
         }
-        closeCurrentCall();
+        try {
+          existing.close();
+        } catch {}
       }
-      callRef.current = call;
+      peerCallsRef.current.set(remotePid, call);
+      if (!callRef.current || !callRef.current.open) {
+        callRef.current = call;
+      }
       let callConnected = false;
 
       call.on('stream', (remoteStream) => {
         if (disposed) return;
         callConnected = true;
-        setConnected(true);
-        setConnectionStatus('Connected');
         if (callTimeout) {
           clearTimeout(callTimeout);
           callTimeout = null;
         }
+        if (!callRef.current || !callRef.current.open) {
+          callRef.current = call;
+        }
+        const meta =
+          metaOverride ||
+          participantsMetaRef.current.find((p) => p.peerId === remotePid);
+        remoteTileMapRef.current.set(remotePid, {
+          peerId: remotePid,
+          userId: meta?.userId || remotePid,
+          name: meta?.name || (isDoctor ? 'Patient' : 'Doctor'),
+          roleLabel: meta?.roleLabel || (isDoctor ? 'Patient' : 'Consultant Doctor'),
+          roleTag: meta?.roleTag || (isDoctor ? 'PATIENT' : 'DOCTOR'),
+          stream: remoteStream,
+        });
+        syncRemoteTilesState();
         void syncOutgoingAudioSender();
-        void playRemoteStream(remoteStream);
       });
 
       call.on('close', () => {
-        if (disposed || callRef.current !== call) return;
-        callRef.current = null;
-        if (callTimeout) {
-          clearTimeout(callTimeout);
-          callTimeout = null;
+        if (disposed || peerCallsRef.current.get(remotePid) !== call) return;
+        peerCallsRef.current.delete(remotePid);
+        if (callRef.current === call) {
+          callRef.current = Array.from(peerCallsRef.current.values()).find((c) => c.open) || null;
         }
-        setConnected(false);
-        setConnectionStatus(
-          callConnected
-            ? 'Participant disconnected — waiting to reconnect…'
-            : 'Retrying video connection…'
-        );
-        detachVideoStream(remoteVideoRef.current);
-        remoteStreamRef.current = null;
-        lastDialedPeerIdRef.current = null;
+        dialedAtRef.current.delete(remotePid);
+        remoteTileMapRef.current.delete(remotePid);
+        syncRemoteTilesState();
+        if (remoteTileMapRef.current.size === 0) {
+          setConnectionStatus(
+            callConnected
+              ? 'Participant disconnected — waiting to reconnect…'
+              : 'Retrying video connection…'
+          );
+        }
       });
 
       call.on('error', (error) => {
         if (disposed) return;
-        if (callRef.current === call) callRef.current = null;
-        if (callTimeout) {
-          clearTimeout(callTimeout);
-          callTimeout = null;
+        if (peerCallsRef.current.get(remotePid) === call) {
+          peerCallsRef.current.delete(remotePid);
         }
-        setConnected(false);
-        setConnectionStatus(`Reconnecting (${error.message})…`);
-        lastDialedPeerIdRef.current = null;
+        if (callRef.current === call) {
+          callRef.current = Array.from(peerCallsRef.current.values()).find((c) => c.open) || null;
+        }
+        dialedAtRef.current.delete(remotePid);
+        remoteTileMapRef.current.delete(remotePid);
+        syncRemoteTilesState();
+        if (remoteTileMapRef.current.size === 0) {
+          setConnectionStatus(`Reconnecting (${error.message})…`);
+        }
       });
     };
 
-    const dialOtherPeer = (targetPeerId: string) => {
+    const dialOtherPeer = (targetPeerId: string, meta?: RemoteParticipantMeta) => {
       if (disposed || !peer || peer.destroyed || !peer.open) return;
       if (!targetPeerId || targetPeerId === sessionPeerId) return;
 
-      // Connect P2P chat if not yet open
-      if (!chatConnectionRef.current || !chatConnectionRef.current.open) {
+      // Connect P2P chat if not yet open for this peer
+      const existingChat = peerChatsRef.current.get(targetPeerId);
+      if (!existingChat || !existingChat.open) {
         try {
           const connection = peer.connect(targetPeerId, { reliable: true });
           bindChatConnection(connection);
           if (chatTimeout) clearTimeout(chatTimeout);
           chatTimeout = setTimeout(() => {
-            if (!disposed && chatConnectionRef.current === connection && !connection.open) {
-              chatConnectionRef.current = null;
+            if (!disposed && !connection.open) {
+              if (peerChatsRef.current.get(targetPeerId) === connection) {
+                peerChatsRef.current.delete(targetPeerId);
+              }
               connection.close();
-              setChatStatus('Live relay chat active');
             }
           }, 7000);
         } catch {}
       }
 
-      // Skip if already connected to this exact peer
-      if (callRef.current && lastDialedPeerIdRef.current === targetPeerId && (isConnectedRef.current || Date.now() - callAttemptedAt < 12000)) {
+      const lastAttempt = dialedAtRef.current.get(targetPeerId) || 0;
+      const alreadyStreaming = remoteTileMapRef.current.has(targetPeerId);
+      if (alreadyStreaming || (peerCallsRef.current.has(targetPeerId) && Date.now() - lastAttempt < 12000)) {
         return;
       }
 
-      // Deterministic symmetry: Doctor dials right away; Patient dials if waiting > 5s without incoming call
-      if (!isDoctor && Date.now() - peerReadyAt < 5000) {
+      // Deterministic mesh initiator: lexicographically smaller userId initiates right away;
+      // larger userId waits 3.5s before dialing as NAT fallback.
+      const shouldInitiateNow = meta?.userId
+        ? currentUser.id.localeCompare(meta.userId) <= 0
+        : isDoctor;
+      if (!shouldInitiateNow && Date.now() - peerReadyAt < 3500) {
         return;
       }
 
@@ -680,19 +892,24 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       outgoingStreamRef.current = streamToSend;
 
       try {
-        lastDialedPeerIdRef.current = targetPeerId;
-        callAttemptedAt = Date.now();
-        setConnectionStatus(`Connecting to ${isDoctor ? 'patient' : 'doctor'}…`);
+        dialedAtRef.current.set(targetPeerId, Date.now());
+        if (remoteTileMapRef.current.size === 0) {
+          setConnectionStatus(`Connecting to ${meta?.name || (isDoctor ? 'patient' : 'doctor')}…`);
+        }
         const call = peer.call(targetPeerId, streamToSend);
         if (!call) return;
-        acceptCall(call);
+        acceptCall(call, meta);
 
-        if (callTimeout) clearTimeout(callTimeout);
-        callTimeout = setTimeout(() => {
-          if (!disposed && callRef.current === call && !isConnectedRef.current) {
-            closeCurrentCall();
-            lastDialedPeerIdRef.current = null;
-            setConnectionStatus('Retrying mobile/NAT connection…');
+        setTimeout(() => {
+          if (
+            !disposed &&
+            peerCallsRef.current.get(targetPeerId) === call &&
+            !remoteTileMapRef.current.has(targetPeerId)
+          ) {
+            closePeerCall(targetPeerId);
+            if (remoteTileMapRef.current.size === 0) {
+              setConnectionStatus('Retrying mobile/NAT connection…');
+            }
           }
         }, 14000);
       } catch {}
@@ -716,18 +933,54 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           setChatStatus((prev) => (prev === 'Chat connected' ? prev : 'Live chat ready'));
         }
 
-        const otherPeerId: string | null = data.otherPeerId || null;
-        if (otherPeerId && otherPeerId !== latestOtherPeerIdRef.current) {
-          latestOtherPeerIdRef.current = otherPeerId;
-          // If the other device refreshed and registered a brand-new peerId, reset stale call
-          if (callRef.current && callRef.current.peer !== otherPeerId) {
-            closeCurrentCall();
-            setConnected(false);
-            lastDialedPeerIdRef.current = null;
-          }
+        if (Array.isArray(data.guests)) {
+          setInvitedGuests(data.guests);
         }
 
-        if (otherPeerId && peer?.open && !isConnectedRef.current) {
+        const participants: RemoteParticipantMeta[] = Array.isArray(data.participants)
+          ? data.participants
+          : [];
+        participantsMetaRef.current = participants;
+
+        const activeRemotePeers = new Set(
+          participants.filter((p) => !p.isSelf && p.peerId).map((p) => p.peerId as string)
+        );
+
+        // Close any calls to stale peerIds no longer present in the room
+        Array.from(peerCallsRef.current.keys()).forEach((pid) => {
+          if (!activeRemotePeers.has(pid)) {
+            closePeerCall(pid);
+          }
+        });
+
+        // Update tile labels if names/roles changed and dial any active remote peers not yet connected
+        let labelsChanged = false;
+        participants.forEach((p) => {
+          if (p.isSelf || !p.peerId) return;
+          const existingTile = remoteTileMapRef.current.get(p.peerId);
+          if (
+            existingTile &&
+            (existingTile.name !== p.name || existingTile.roleLabel !== p.roleLabel)
+          ) {
+            remoteTileMapRef.current.set(p.peerId, {
+              ...existingTile,
+              name: p.name,
+              roleLabel: p.roleLabel,
+              roleTag: p.roleTag,
+            });
+            labelsChanged = true;
+          }
+          if (peer?.open) {
+            dialOtherPeer(p.peerId, p);
+          }
+        });
+        if (labelsChanged) {
+          setRemoteTiles(Array.from(remoteTileMapRef.current.values()));
+        }
+
+        // Legacy fallback when participants array is empty
+        const otherPeerId: string | null = data.otherPeerId || null;
+        if (participants.length === 0 && otherPeerId && peer?.open && !remoteTileMapRef.current.has(otherPeerId)) {
           dialOtherPeer(otherPeerId);
         }
       } catch {}
@@ -893,7 +1146,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           outgoingStreamRef.current = streamToAnswer;
           incomingCall.answer(streamToAnswer);
           lastDialedPeerIdRef.current = incomingCall.peer;
-          acceptCall(incomingCall);
+          const callerMeta = participantsMetaRef.current.find((p) => p.peerId === incomingCall.peer);
+          acceptCall(incomingCall, callerMeta);
         });
 
         peer.on('error', (error) => {
@@ -940,6 +1194,12 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       if (callTimeout) clearTimeout(callTimeout);
       if (chatTimeout) clearTimeout(chatTimeout);
       closeCurrentCall();
+      peerChatsRef.current.forEach((c) => {
+        try {
+          c.close();
+        } catch {}
+      });
+      peerChatsRef.current.clear();
       chatConnectionRef.current?.close();
       chatConnectionRef.current = null;
       peer?.destroy();
@@ -968,7 +1228,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       teardown();
       teardownRef.current = () => {};
     };
-  }, [appointment.id, currentUser.role, reconnectTick, mergeRelayMessages, playRemoteStream, syncOutgoingAudioSender]);
+  }, [appointment.id, currentUser.id, currentUser.role, participantRole, reconnectTick, mergeRelayMessages, playRemoteStream, syncOutgoingAudioSender]);
 
   const handleManualReconnect = () => {
     teardownRef.current();
@@ -1056,10 +1316,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         localStreamRef.current.addTrack(restoredTrack);
         outgoingStreamRef.current.addTrack(restoredTrack);
         restoredTrack.enabled = videoEnabled;
-        const sender = callRef.current?.peerConnection
-          ?.getSenders()
-          .find((s) => s.track?.kind === 'video');
-        if (sender) await sender.replaceTrack(restoredTrack).catch(() => {});
+        await syncOutgoingVideoTrack(restoredTrack);
         if (localVideoRef.current) {
           localVideoRef.current.srcObject = localStreamRef.current;
           void localVideoRef.current.play().catch(() => {});
@@ -1080,12 +1337,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     outgoingStreamRef.current.addTrack(newVideoTrack);
     newVideoTrack.enabled = videoEnabled;
 
-    const sender = callRef.current?.peerConnection
-      ?.getSenders()
-      .find((s) => s.track?.kind === 'video');
-    if (sender) {
-      await sender.replaceTrack(newVideoTrack).catch(() => {});
-    }
+    await syncOutgoingVideoTrack(newVideoTrack);
 
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = refreshedLocal;
@@ -1289,11 +1541,9 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   }, [switchAudioRoute]);
 
   const stopAllScreenSharing = async () => {
-    const call = callRef.current;
-    const sender = call?.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
     const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
     try {
-      if (sender && cameraTrack) await sender.replaceTrack(cameraTrack);
+      if (cameraTrack) await syncOutgoingVideoTrack(cameraTrack);
     } catch {
       setStreamError('Could not restore the camera stream.');
       setTimeout(() => setStreamError(''), 3500);
@@ -1348,13 +1598,12 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         const timer = setInterval(drawFrame, 500);
         const canvasStream = canvas.captureStream(10);
         const shareTrack = canvasStream.getVideoTracks()[0];
-        const sender = call.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
-        if (!shareTrack || !sender) {
+        if (!shareTrack) {
           clearInterval(timer);
           URL.revokeObjectURL(objectUrl);
           return;
         }
-        await sender.replaceTrack(shareTrack);
+        await syncOutgoingVideoTrack(shareTrack);
         screenStreamRef.current = canvasStream;
         if (localVideoRef.current) localVideoRef.current.srcObject = canvasStream;
         setSharingScreen(true);
@@ -1400,8 +1649,8 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         return;
       }
       const screenTrack = screenStream.getVideoTracks()[0];
-      if (!sender) throw new Error('No outgoing video track is available to share.');
-      await sender.replaceTrack(screenTrack);
+      if (!sender && peerCallsRef.current.size === 0) throw new Error('No outgoing video track is available to share.');
+      await syncOutgoingVideoTrack(screenTrack);
       screenStreamRef.current = screenStream;
       if (localVideoRef.current) localVideoRef.current.srcObject = screenStream;
       setSharingScreen(true);
@@ -1449,9 +1698,16 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     e.preventDefault();
     if (!inputText.trim()) return;
 
+    const myDisplayName =
+      effectiveRole === 'RELATIVE'
+        ? `${currentUser.name} (Relative)`
+        : effectiveRole === 'SPECIALIST'
+          ? `Dr. ${currentUser.name.replace(/^Dr\.\s*/i, '')} (Specialist)`
+          : currentUser.name;
+
     const newMsg: ChatMessage = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      senderName: currentUser.name,
+      senderName: myDisplayName,
       senderRole: currentUser.role,
       text: inputText.trim(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -1460,13 +1716,21 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     setMessages((prev) => [...prev, newMsg]);
     setInputText('');
 
-    // Send over P2P DataChannel if open
-    const connection = chatConnectionRef.current;
-    if (connection?.open) {
+    // Send over all open P2P DataChannels
+    const sentPeers = new Set<DataConnection>();
+    if (chatConnectionRef.current?.open) {
+      sentPeers.add(chatConnectionRef.current);
       try {
-        connection.send(newMsg);
+        chatConnectionRef.current.send(newMsg);
       } catch {}
     }
+    peerChatsRef.current.forEach((conn) => {
+      if (conn.open && !sentPeers.has(conn)) {
+        try {
+          conn.send(newMsg);
+        } catch {}
+      }
+    });
 
     // Also persist to DB relay so mobile reloads / cross-NAT chat never drops a message
     try {
@@ -1479,6 +1743,94 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   };
 
   const isDoctor = currentUser.role === 'DOCTOR';
+  const effectiveRole: ConsultParticipantRole =
+    participantRole || (isDoctor ? 'DOCTOR' : 'PATIENT');
+  const canInviteOthers = effectiveRole === 'DOCTOR' || effectiveRole === 'PATIENT';
+  const inviteMode = effectiveRole === 'DOCTOR' ? 'specialist' : 'relative';
+
+  const loadInviteData = useCallback(
+    async (queryText: string) => {
+      if (!canInviteOthers) return;
+      setInviteLoading(true);
+      setInviteError('');
+      try {
+        const qs = new URLSearchParams({ mode: inviteMode });
+        if (queryText.trim()) qs.set('search', queryText.trim());
+        const res = await fetch(
+          `/api/consult/${encodeURIComponent(appointment.id)}/invite?${qs.toString()}`,
+          { cache: 'no-store' }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not load candidates.');
+        if (Array.isArray(data.guests)) setInvitedGuests(data.guests);
+        if (Array.isArray(data.candidates)) setInviteCandidates(data.candidates);
+      } catch (err) {
+        setInviteError(err instanceof Error ? err.message : 'Unable to search.');
+      } finally {
+        setInviteLoading(false);
+      }
+    },
+    [appointment.id, canInviteOthers, inviteMode]
+  );
+
+  const openInviteModal = () => {
+    setInviteModalOpen(true);
+    setInviteError('');
+    setInviteSuccess('');
+    setInviteSearch('');
+    void loadInviteData('');
+  };
+
+  const handleSendInvite = async (payload: { targetUserId?: string; targetEmail?: string }) => {
+    setInviteBusyId(payload.targetUserId || payload.targetEmail || 'email');
+    setInviteError('');
+    setInviteSuccess('');
+    try {
+      const res = await fetch(`/api/consult/${encodeURIComponent(appointment.id)}/invite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not send invite.');
+      if (Array.isArray(data.guests)) setInvitedGuests(data.guests);
+      setInviteSuccess(data.message || 'Invitation sent!');
+      setInviteSearch('');
+    } catch (err) {
+      setInviteError(err instanceof Error ? err.message : 'Failed to invite participant.');
+    } finally {
+      setInviteBusyId(null);
+    }
+  };
+
+  const handleRemoveInvite = async (guestUserId: string) => {
+    setInviteBusyId(guestUserId);
+    setInviteError('');
+    try {
+      const res = await fetch(
+        `/api/consult/${encodeURIComponent(appointment.id)}/invite?guestUserId=${encodeURIComponent(guestUserId)}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not remove guest.');
+      if (Array.isArray(data.guests)) setInvitedGuests(data.guests);
+    } catch (err) {
+      setInviteError(err instanceof Error ? err.message : 'Could not remove guest.');
+    } finally {
+      setInviteBusyId(null);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (typeof window === 'undefined') return;
+    const url = `${window.location.origin}/consult/${appointment.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {}
+  };
+
   const otherPartyName = isDoctor
     ? appointment.familyMember
       ? `${appointment.familyMember.name} (${appointment.familyMember.relationship})`
@@ -1576,6 +1928,27 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap shrink-0">
+          {canInviteOthers && (
+            <button
+              type="button"
+              onClick={openInviteModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 transition-all active:scale-95 cursor-pointer"
+              title={
+                effectiveRole === 'DOCTOR'
+                  ? 'Invite a Senior Specialist Doctor into this call'
+                  : 'Invite a Relative / Family Account into this call'
+              }
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{effectiveRole === 'DOCTOR' ? '+ Specialist' : '+ Relative'}</span>
+              {invitedGuests.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-extrabold">
+                  {invitedGuests.length}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleManualReconnect}
@@ -1595,7 +1968,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
             <span>Chat ({Math.max(0, messages.length - 1)})</span>
           </button>
 
-          {isDoctor && (
+          {effectiveRole === 'DOCTOR' && (
             <Link
               href={`/prescriptions/create?appointmentId=${appointment.id}&patientId=${appointment.patientId}`}
               prefetch={true}
@@ -1641,12 +2014,32 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
                 : 'relative aspect-[3/4] sm:aspect-video min-h-[340px] max-h-[68vh] sm:max-h-none w-full rounded-2xl bg-slate-950 overflow-hidden border border-white/10 flex items-center justify-center'
             }
           >
-            <video
-              ref={remoteVideoRef}
-              autoPlay
-              playsInline
-              className="absolute inset-0 w-full h-full object-cover"
-            />
+            <div
+              className={
+                remoteTiles.length >= 2
+                  ? 'absolute inset-0 grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 bg-slate-950'
+                  : 'absolute inset-0'
+              }
+            >
+              <div className="relative w-full h-full min-h-[160px] overflow-hidden rounded-2xl">
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                {remoteTiles[0] && (
+                  <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-left">
+                    <div className="text-[11px] font-bold text-white leading-tight">{remoteTiles[0].name}</div>
+                    <div className="text-[10px] font-semibold text-emerald-300">{remoteTiles[0].roleLabel}</div>
+                  </div>
+                )}
+              </div>
+
+              {remoteTiles.slice(1).map((tile) => (
+                <ExtraRemoteVideo key={tile.peerId} tile={tile} sinkId={selectedOutputId} />
+              ))}
+            </div>
 
             {/* Top Floating Overlay inside Video Stage (Exit/Enter Fullscreen + Live Info) */}
             <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
@@ -1977,6 +2370,17 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
               {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
             </button>
 
+            {canInviteOthers && (
+              <button
+                type="button"
+                onClick={openInviteModal}
+                className={`p-3 ${isFullscreen ? 'rounded-full' : 'rounded-xl'} bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/30 transition-all active:scale-95 cursor-pointer`}
+                title={effectiveRole === 'DOCTOR' ? 'Add Senior Specialist Doctor' : 'Add Relative'}
+              >
+                <UserPlus className="w-5 h-5" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleEndCall}
@@ -2006,7 +2410,13 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           {/* Messages Scroller */}
           <div className="flex-1 p-3 overflow-y-auto space-y-3">
             {messages.map((m) => {
-              const isMe = m.senderName === currentUser.name && m.senderRole !== 'BOT';
+              const myDisplayName =
+                effectiveRole === 'RELATIVE'
+                  ? `${currentUser.name} (Relative)`
+                  : effectiveRole === 'SPECIALIST'
+                    ? `Dr. ${currentUser.name.replace(/^Dr\.\s*/i, '')} (Specialist)`
+                    : currentUser.name;
+              const isMe = (m.senderName === myDisplayName || m.senderName === currentUser.name) && m.senderRole !== 'BOT';
               return (
                 <div
                   key={m.id}
@@ -2053,6 +2463,199 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         </div>
         )}
       </div>
+
+      {/* Invite Relative (Patient) or Senior Specialist (Doctor) Modal */}
+      {inviteModalOpen && (
+        <div
+          onClick={() => setInviteModalOpen(false)}
+          className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[86dvh] flex flex-col rounded-3xl glass-card border border-white/20 bg-slate-900 shadow-2xl overflow-hidden"
+          >
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+                  {effectiveRole === 'DOCTOR' ? <Stethoscope className="w-4 h-4" /> : <Users className="w-4 h-4" />}
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">
+                    {effectiveRole === 'DOCTOR'
+                      ? 'Add Senior Specialist Doctor'
+                      : 'Invite Relative to Video Call'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {effectiveRole === 'DOCTOR'
+                      ? 'সিনিয়র স্পেশালিস্ট ডাক্তার সরাসরি এই লাইভ কলে যুক্ত হবেন'
+                      : 'আপনার আত্মীয় নিজের মোবাইল/অ্যাকাউন্ট থেকে এই কলে জয়েন করতে পারবেন'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+              {inviteError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300">
+                  {inviteError}
+                </div>
+              )}
+              {inviteSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300">
+                  {inviteSuccess}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void loadInviteData(inviteSearch);
+                }}
+                className="flex gap-2"
+              >
+                <div className="flex-1 relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    value={inviteSearch}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setInviteSearch(val);
+                      if (effectiveRole === 'DOCTOR' || val.trim().length >= 2 || val.trim().length === 0) {
+                        void loadInviteData(val);
+                      }
+                    }}
+                    placeholder={
+                      effectiveRole === 'DOCTOR'
+                        ? 'Search specialist name, department (Cardiology...)'
+                        : 'Relative name, email, or phone...'
+                    }
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                {effectiveRole === 'PATIENT' && inviteSearch.includes('@') && (
+                  <button
+                    type="button"
+                    disabled={inviteBusyId !== null}
+                    onClick={() => void handleSendInvite({ targetEmail: inviteSearch.trim() })}
+                    className="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    Invite Email
+                  </button>
+                )}
+              </form>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  {effectiveRole === 'DOCTOR' ? 'Verified Specialists' : 'Matching Patient Accounts'}
+                </div>
+                {inviteLoading ? (
+                  <p className="text-xs text-slate-400 py-2">Searching accounts…</p>
+                ) : inviteCandidates.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    {effectiveRole === 'PATIENT'
+                      ? 'আত্মীয়ের অ্যাকাউন্ট খুঁজতে তার নাম, ইমেইল বা ফোন নম্বরের অন্তত ২ অক্ষর লিখুন।'
+                      : 'No verified specialist matched your search.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {inviteCandidates.map((cand) => {
+                      const alreadyInvited = invitedGuests.some((g) => g.userId === cand.userId);
+                      return (
+                        <div
+                          key={cand.userId}
+                          className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white truncate">
+                              {cand.roleTag === 'SPECIALIST' ? `Dr. ${cand.name.replace(/^Dr\.\s*/i, '')}` : cand.name}
+                            </p>
+                            <p className="text-[11px] text-slate-400 truncate">{cand.subtitle}</p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={alreadyInvited || inviteBusyId === cand.userId}
+                            onClick={() => void handleSendInvite({ targetUserId: cand.userId })}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer ${
+                              alreadyInvited
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 cursor-default'
+                                : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                            }`}
+                          >
+                            {alreadyInvited ? 'Invited' : inviteBusyId === cand.userId ? 'Adding...' : 'Add to Call'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {invitedGuests.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-white/10">
+                  <div className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
+                    Invited in This Consultation ({invitedGuests.length})
+                  </div>
+                  <div className="space-y-1.5">
+                    {invitedGuests.map((g) => {
+                      const inCall = Boolean(g.peerId && remoteTiles.some((t) => t.userId === g.userId));
+                      return (
+                        <div
+                          key={g.userId}
+                          className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white truncate">
+                              {g.roleTag === 'SPECIALIST' ? `Dr. ${g.guestName.replace(/^Dr\.\s*/i, '')}` : g.guestName}
+                            </p>
+                            <p className="text-[10px] text-cyan-200 truncate">
+                              {g.specialtyLabel} · {inCall ? '🟢 Connected in Call' : '⏳ Waiting to join'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={inviteBusyId === g.userId}
+                            onClick={() => void handleRemoveInvite(g.userId)}
+                            className="p-1.5 rounded-lg text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                            title="Remove invite"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 px-5 py-3.5 border-t border-white/10 bg-slate-950/70 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyInviteLink()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 text-cyan-300 border border-white/15 cursor-pointer"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'Call Link Copied!' : 'Copy Call Link'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

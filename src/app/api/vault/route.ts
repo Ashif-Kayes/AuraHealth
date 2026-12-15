@@ -44,6 +44,7 @@ export async function GET(req: Request) {
           'DOCTOR_NID',
           'DOCTOR_PASSPORT',
           'DOCTOR_SESSION_QUEUE',
+          'CONSULT_GUEST_INVITE',
           'PATIENT_NID',
           'APPOINTMENT_ATTACHMENT',
           'APPOINTMENT_RX_LINK',

@@ -9,6 +9,7 @@ import {
   getSessionQueueState,
   resolveSessionQueueMetrics,
 } from '@/lib/queue-service';
+import { getConsultGuests, updateConsultGuestPeer } from '@/lib/consult-invites';
 
 export interface StoredConsultMessage {
   id: string;
@@ -45,13 +46,28 @@ async function authorizeParticipant(appointmentId: string) {
       appointmentDate: true,
       timeSlot: true,
       status: true,
+      consultationType: true,
+      consultationFee: true,
+      isPaid: true,
+      problemDescription: true,
+      meetingRoomId: true,
+      createdAt: true,
       doctorPeerId: true,
       patientPeerId: true,
       consultChatJson: true,
+      patient: {
+        select: { id: true, name: true, email: true },
+      },
       doctor: {
         select: {
+          id: true,
           userId: true,
+          specialization: true,
+          department: true,
+          hospital: true,
           timeSlots: true,
+          availableDays: true,
+          user: { select: { name: true } },
         },
       },
     },
@@ -61,12 +77,16 @@ async function authorizeParticipant(appointmentId: string) {
     return { ok: false as const, status: 404, error: 'Appointment not found' };
   }
 
+  const guests = await getConsultGuests(appointment.id);
+  const guestRecord = guests.find((g) => g.userId === user.id) || null;
   const isDoctor = user.role === 'DOCTOR' && user.doctorProfile?.id === appointment.doctorId;
   const isPatient = appointment.patientId === user.id;
 
-  if (!isDoctor && !isPatient) {
+  if (!isDoctor && !isPatient && !guestRecord) {
     return { ok: false as const, status: 403, error: 'Forbidden' };
   }
+
+  const isDoctorRole = isDoctor || guestRecord?.roleTag === 'SPECIALIST';
 
   const { baseSlot, serialNumber } = parseSlotTokenLabel(appointment.timeSlot);
   const [siblingApts, queueState] = await Promise.all([
@@ -101,12 +121,12 @@ async function authorizeParticipant(appointmentId: string) {
     undefined,
     new Date(),
     {
-      isDoctor,
+      isDoctor: isDoctorRole,
       mySerial: myQueue?.serialNumber ?? serialNumber,
       nowServingSerial: myQueue?.nowServingSerial ?? null,
       patientsAhead: myQueue?.patientsAhead ?? 0,
-      isMyTurn: myQueue ? myQueue.isMyTurn : true,
-      isHeld: myQueue ? myQueue.isHeld : false,
+      isMyTurn: isDoctorRole ? true : myQueue ? myQueue.isMyTurn : true,
+      isHeld: isDoctorRole ? false : myQueue ? myQueue.isHeld : false,
       extendedMinutes: queueState.extendedMinutes,
     }
   );
@@ -130,11 +150,55 @@ async function authorizeParticipant(appointmentId: string) {
     user,
     appointment,
     isDoctor,
+    isPatient,
+    guestRecord,
+    guests,
     access,
     queueInfo: myQueue || null,
     queueTokens,
     extendedMinutes: queueState.extendedMinutes,
   };
+}
+
+function buildParticipantsList(
+  appointment: {
+    patientId: string;
+    doctorPeerId: string | null;
+    patientPeerId: string | null;
+    patient?: { id: string; name: string } | null;
+    doctor?: { userId: string; specialization: string; user: { name: string } } | null;
+  },
+  guests: Awaited<ReturnType<typeof getConsultGuests>>,
+  currentUserId: string,
+  canJoin: boolean
+) {
+  const doctorUserId = appointment.doctor?.userId || '';
+  return [
+    {
+      userId: doctorUserId,
+      peerId: canJoin ? appointment.doctorPeerId || null : null,
+      name: appointment.doctor?.user?.name ? `Dr. ${appointment.doctor.user.name.replace(/^Dr\.\s*/i, '')}` : 'Doctor',
+      roleLabel: appointment.doctor?.specialization || 'Attending Doctor',
+      roleTag: 'DOCTOR' as const,
+      isSelf: currentUserId === doctorUserId,
+    },
+    {
+      userId: appointment.patientId,
+      peerId: canJoin ? appointment.patientPeerId || null : null,
+      name: appointment.patient?.name || 'Patient',
+      roleLabel: 'Patient',
+      roleTag: 'PATIENT' as const,
+      isSelf: currentUserId === appointment.patientId,
+    },
+    ...guests.map((g) => ({
+      userId: g.userId,
+      peerId: canJoin ? g.peerId || null : null,
+      name: g.guestRole === 'DOCTOR' ? `Dr. ${g.guestName.replace(/^Dr\.\s*/i, '')}` : g.guestName,
+      roleLabel: g.roleTag === 'SPECIALIST' ? g.specialtyLabel : 'Patient Relative',
+      roleTag: g.roleTag,
+      isSelf: currentUserId === g.userId,
+    })),
+  ].filter((p) => Boolean(p.userId));
 }
 
 export async function GET(
@@ -147,26 +211,36 @@ export async function GET(
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { appointment, isDoctor, access, queueInfo, queueTokens, extendedMinutes } = auth;
+    const { user, appointment, isDoctor, isPatient, guestRecord, guests, access, queueInfo, queueTokens, extendedMinutes } = auth;
     const { searchParams } = new URL(req.url);
-    const includeBrief = isDoctor && searchParams.get('includeBrief') === '1';
+    const includeBrief = (isDoctor || guestRecord?.roleTag === 'SPECIALIST') && searchParams.get('includeBrief') === '1';
+    const includeAppointment = searchParams.get('includeAppointment') === '1';
 
     const patientBrief = includeBrief
       ? await buildAppointmentPatientBrief(appointment.id, appointment.patientId, appointment.familyMemberId)
       : undefined;
 
     const otherPeerId = isDoctor ? appointment.patientPeerId : appointment.doctorPeerId;
+    const participants = buildParticipantsList(appointment, guests, user.id, access.canJoin);
 
     return NextResponse.json({
       doctorPeerId: access.canJoin ? appointment.doctorPeerId : null,
       patientPeerId: access.canJoin ? appointment.patientPeerId : null,
       otherPeerId: access.canJoin ? otherPeerId || null : null,
+      participants,
+      guests,
+      participantRole: isDoctor
+        ? 'DOCTOR'
+        : isPatient
+          ? 'PATIENT'
+          : guestRecord?.roleTag || 'RELATIVE',
       messages: parseChatMessages(appointment.consultChatJson),
       access,
       queueInfo,
       queueTokens: isDoctor ? queueTokens : undefined,
       extendedMinutes,
       patientBrief,
+      appointment: includeAppointment ? appointment : undefined,
     });
   } catch (err) {
     console.error('Consult signal GET error:', err);
@@ -184,7 +258,7 @@ export async function POST(
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const { user, appointment, isDoctor, access } = auth;
+    const { user, appointment, isDoctor, isPatient, guestRecord, access } = auth;
     const body = await req.json().catch(() => ({}));
 
     if (!access.canJoin && body.clearPeerId !== true) {
@@ -199,10 +273,12 @@ export async function POST(
 
     if (body.clearPeerId === true) {
       if (isDoctor) updateData.doctorPeerId = null;
-      else updateData.patientPeerId = null;
+      else if (isPatient) updateData.patientPeerId = null;
+      else if (guestRecord) await updateConsultGuestPeer(appointment.id, user.id, null);
     } else if (typeof body.peerId === 'string' && body.peerId.trim().length > 0 && body.peerId.length <= 120) {
       if (isDoctor) updateData.doctorPeerId = body.peerId.trim();
-      else updateData.patientPeerId = body.peerId.trim();
+      else if (isPatient) updateData.patientPeerId = body.peerId.trim();
+      else if (guestRecord) await updateConsultGuestPeer(appointment.id, user.id, body.peerId.trim());
     }
 
     let messages = parseChatMessages(appointment.consultChatJson);
@@ -218,11 +294,16 @@ export async function POST(
           : `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
       if (!messages.some((m) => m.id === msgId)) {
+        const displayName = guestRecord
+          ? guestRecord.roleTag === 'SPECIALIST'
+            ? `Dr. ${user.name.replace(/^Dr\.\s*/i, '')} (Specialist)`
+            : `${user.name} (Relative)`
+          : user.name;
         const nextMsg: StoredConsultMessage = {
           id: msgId,
           senderId: user.id,
-          senderName: user.name,
-          senderRole: isDoctor ? 'DOCTOR' : 'PATIENT',
+          senderName: displayName,
+          senderRole: isDoctor || guestRecord?.roleTag === 'SPECIALIST' ? 'DOCTOR' : 'PATIENT',
           text: body.message.text.trim().slice(0, 2000),
           time:
             typeof body.message.time === 'string' && body.message.time.length <= 32
@@ -240,19 +321,26 @@ export async function POST(
             where: { id: appointment.id },
             data: updateData,
             select: {
+              patientId: true,
               doctorPeerId: true,
               patientPeerId: true,
               consultChatJson: true,
+              patient: { select: { id: true, name: true } },
+              doctor: { select: { userId: true, specialization: true, user: { select: { name: true } } } },
             },
           })
         : appointment;
 
+    const latestGuests = await getConsultGuests(appointment.id);
     const otherPeerId = isDoctor ? updated.patientPeerId : updated.doctorPeerId;
+    const participants = buildParticipantsList(updated, latestGuests, user.id, access.canJoin);
 
     return NextResponse.json({
       doctorPeerId: access.canJoin ? updated.doctorPeerId : null,
       patientPeerId: access.canJoin ? updated.patientPeerId : null,
       otherPeerId: access.canJoin ? otherPeerId || null : null,
+      participants,
+      guests: latestGuests,
       messages: parseChatMessages(updated.consultChatJson),
       access,
     });

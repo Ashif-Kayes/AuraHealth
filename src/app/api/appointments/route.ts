@@ -22,7 +22,48 @@ import {
   resolveSessionQueueMetrics,
   sessionQueueTitle,
 } from '@/lib/queue-service';
+import { CONSULT_INVITE_CATEGORY, getUserConsultInvites } from '@/lib/consult-invites';
 import { AppointmentQueueInfo } from '@/lib/types';
+
+async function fetchInvitedConsultsForUser(userId: string) {
+  const invites = await getUserConsultInvites(userId);
+  if (invites.length === 0) return [];
+  const aptIds = Array.from(new Set(invites.map((i) => i.appointmentId)));
+  const apts = await prisma.appointment.findMany({
+    where: {
+      id: { in: aptIds },
+      status: { in: ['PENDING', 'CONFIRMED'] },
+    },
+    include: {
+      patient: { select: { id: true, name: true } },
+      doctor: {
+        select: {
+          id: true,
+          userId: true,
+          specialization: true,
+          department: true,
+          hospital: true,
+          timeSlots: true,
+          user: { select: { name: true } },
+        },
+      },
+    },
+  });
+  const aptById = new Map(apts.map((a) => [a.id, a]));
+  return invites
+    .map((inv) => {
+      const apt = aptById.get(inv.appointmentId);
+      if (!apt) return null;
+      return {
+        appointmentId: inv.appointmentId,
+        roleTag: inv.roleTag,
+        invitedByName: inv.invitedByName,
+        specialtyLabel: inv.specialtyLabel,
+        appointment: apt,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+}
 
 async function attachQueueMetricsToAppointments<
   T extends {
@@ -415,7 +456,8 @@ export async function GET(req: Request) {
         })
       );
 
-      return NextResponse.json({ appointments: enriched });
+      const invitedConsults = await fetchInvitedConsultsForUser(user.id);
+      return NextResponse.json({ appointments: enriched, invitedConsults });
     }
 
     const whereClause: Prisma.AppointmentWhereInput = { patientId: user.id };
@@ -491,7 +533,10 @@ export async function GET(req: Request) {
       docsByApt.set(doc.notes, list);
     }
 
-    const patientQueueMap = await attachQueueMetricsToAppointments(appointments);
+    const [patientQueueMap, invitedConsults] = await Promise.all([
+      attachQueueMetricsToAppointments(appointments),
+      fetchInvitedConsultsForUser(user.id),
+    ]);
 
     return NextResponse.json({
       appointments: appointments.map((apt) => ({
@@ -506,6 +551,7 @@ export async function GET(req: Request) {
           createdAt: d.createdAt,
         })),
       })),
+      invitedConsults,
     });
   } catch (error: unknown) {
     console.error('Fetch appointments error:', error);
@@ -1011,12 +1057,20 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: 'You are not allowed to remove this appointment.' }, { status: 403 });
     }
 
-    await prisma.medicalDocument.deleteMany({
-      where: {
-        notes: existing.id,
-        category: { in: ['APPOINTMENT_RX_LINK', 'APPOINTMENT_ATTACHMENT'] },
-      },
-    });
+    await Promise.all([
+      prisma.medicalDocument.deleteMany({
+        where: {
+          notes: existing.id,
+          category: { in: ['APPOINTMENT_RX_LINK', 'APPOINTMENT_ATTACHMENT'] },
+        },
+      }),
+      prisma.medicalDocument.deleteMany({
+        where: {
+          fileUrl: existing.id,
+          category: CONSULT_INVITE_CATEGORY,
+        },
+      }),
+    ]);
 
     await prisma.appointment.delete({ where: { id: existing.id } });
 
