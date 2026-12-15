@@ -5,7 +5,7 @@ import { dispatchRealSMS } from '@/lib/sms';
 
 export async function POST(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -164,7 +164,7 @@ export async function POST(req: Request) {
 
 export async function GET() {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

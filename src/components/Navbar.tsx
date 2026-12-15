@@ -264,6 +264,7 @@ export default function Navbar() {
     window.addEventListener('aura_appointments_updated', handleReqUpdate);
     window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
     document.addEventListener('pointerover', handlePointerOver, { passive: true });
+    document.addEventListener('pointerdown', handlePointerOver, { passive: true });
     document.addEventListener('click', handleGlobalLinkClick, { passive: true });
     return () => {
       clearTimeout(prefetchTimer);
@@ -271,6 +272,7 @@ export default function Navbar() {
       window.removeEventListener('aura_appointments_updated', handleReqUpdate);
       window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
       document.removeEventListener('pointerover', handlePointerOver);
+      document.removeEventListener('pointerdown', handlePointerOver);
       document.removeEventListener('click', handleGlobalLinkClick);
     };
   }, [router]);
@@ -307,6 +309,7 @@ export default function Navbar() {
     sessionStorage.removeItem('aura_cached_req_counts');
     sessionStorage.removeItem('aura_cached_patient_profile');
     sessionStorage.removeItem('aura_cached_doc_profile');
+    sessionStorage.removeItem('aura_cached_doctors');
     sessionStorage.removeItem('aura_cached_doctors_default');
     setActiveFamilyProfile(null);
     setUser(null);

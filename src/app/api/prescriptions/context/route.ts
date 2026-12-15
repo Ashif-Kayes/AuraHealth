@@ -4,7 +4,7 @@ import { getCurrentUser } from '@/lib/auth';
 
 export async function GET(req: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await getCurrentUser({ omitMedia: true });
     if (!user || user.role !== 'DOCTOR' || !user.doctorProfile) {
       return NextResponse.json({ error: 'Only doctors can load prescription context.' }, { status: 403 });
     }

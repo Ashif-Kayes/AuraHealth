@@ -86,27 +86,36 @@ export default function PrescriptionsPage() {
         } catch (e) {}
       }
 
-      fetch('/api/auth/me')
-        .then((res) => res.json())
-        .then(async (userData) => {
-          const currentUser: UserSession | null = userData.user || null;
-          if (currentUser) {
-            setUser(currentUser);
-            writeCachedUser(currentUser);
+      const initialRxUrl =
+        isPatient ? appendFamilyQueryParam('/api/prescriptions', prof?.id || null) : '/api/prescriptions';
+
+      Promise.all([
+        fetch('/api/auth/me').then((res) => res.json()).catch(() => ({})),
+        parsedUser ? fetch(initialRxUrl).then((res) => res.json()).catch(() => ({})) : Promise.resolve(null),
+      ])
+        .then(async ([userData, preloadedRx]) => {
+          const currentUser: UserSession | null = userData?.user || parsedUser || null;
+          if (userData?.user) {
+            setUser(userData.user);
+            writeCachedUser(userData.user);
           }
-          const rxUrl =
+          const finalRxUrl =
             currentUser?.role === 'PATIENT'
               ? appendFamilyQueryParam('/api/prescriptions', prof?.id || null)
               : '/api/prescriptions';
-          const rxRes = await fetch(rxUrl);
-          const rxData = await rxRes.json();
-          if (rxData.prescriptions) {
+          const rxData =
+            preloadedRx && finalRxUrl === initialRxUrl
+              ? preloadedRx
+              : await fetch(finalRxUrl).then((r) => r.json()).catch(() => ({}));
+          if (rxData?.prescriptions) {
             setPrescriptions(rxData.prescriptions);
             const saveKey =
               currentUser?.role === 'PATIENT'
                 ? `aura_cached_prescriptions_${prof?.id || 'SELF'}`
                 : 'aura_cached_prescriptions';
-            sessionStorage.setItem(saveKey, JSON.stringify(rxData.prescriptions));
+            try {
+              sessionStorage.setItem(saveKey, JSON.stringify(rxData.prescriptions));
+            } catch {}
           }
         })
         .catch(() => {})

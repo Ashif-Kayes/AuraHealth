@@ -350,6 +350,9 @@ export default function DashboardPage() {
     router.prefetch('/family');
     router.prefetch('/doctors');
     router.prefetch('/routine');
+    router.prefetch('/diagnostics');
+    router.prefetch('/pharmacy');
+    router.prefetch('/hospitals');
     router.prefetch('/admin');
 
     const prof = getActiveFamilyProfile();

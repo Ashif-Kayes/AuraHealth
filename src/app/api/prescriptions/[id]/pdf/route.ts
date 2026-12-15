@@ -28,7 +28,7 @@ function readMedicines(value: string): MedicineRecord[] {
 }
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const user = await getCurrentUser();
+  const user = await getCurrentUser({ omitMedia: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
 
   try {
