@@ -882,12 +882,12 @@ export default function DoctorProfileSettingsPage() {
                   >
                     {[1, 2, 4, 6, 8, 10, 12, 15, 20].map((num) => (
                       <option key={num} value={String(num)}>
-                        {num} Patient{num > 1 ? 's' : ''} per 1-hour session
+                        {num} Patient{num > 1 ? 's' : ''} per 2-hour session
                       </option>
                     ))}
                   </select>
                   <p className="text-[11px] text-slate-400">
-                    একই সেশনে (যেমন 5:00 PM) সর্বোচ্চ {maxPerSlot} জন সিরিয়াল টোকেন পাবে।
+                    প্রতিটি সেশনের সময়কাল ২ ঘণ্টা (যেমন 11:00 AM – 01:00 PM) এবং এই সময়ে সর্বোচ্চ {maxPerSlot} জন সিরিয়াল টোকেন অনুযায়ী ভিডিও কলে কথা বলতে পারবেন।
                   </p>
                 </div>
               </div>

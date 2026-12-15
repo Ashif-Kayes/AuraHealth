@@ -19,7 +19,7 @@ import {
 import { DoctorProfileData, FamilyMemberData, PrescriptionData } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
-import { currentClinicDate, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import { currentClinicDate, formatSlotTimeRange, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
 import { FAMILY_PROFILE_CHANGE_EVENT, getActiveFamilyProfile } from '@/lib/family-profile';
 
 function DoctorsContent() {
@@ -596,13 +596,13 @@ function DoctorsContent() {
       {bookingDoc && (
         <div
           onClick={() => !bookingLoading && setBookingDoc(null)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl glass-card border border-white/20 bg-slate-900 shadow-2xl overflow-hidden"
+            className="w-full sm:max-w-lg max-h-[86dvh] sm:max-h-[90vh] flex flex-col rounded-3xl glass-card border border-white/20 bg-slate-900 shadow-2xl overflow-hidden"
           >
-            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-white/10">
+            <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-white/10">
               <div>
                 <h3 className="text-base font-bold text-white">Book Appointment Slot</h3>
                 <p className="text-xs text-slate-400">
@@ -620,7 +620,7 @@ function DoctorsContent() {
             </div>
 
             {(bookingError || bookingSuccess) && (
-              <div className="shrink-0 px-5 pt-3 space-y-2">
+              <div className="shrink-0 px-4 sm:px-5 pt-3 space-y-2">
                 {bookingError && (
                   <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0" />
@@ -637,8 +637,8 @@ function DoctorsContent() {
               </div>
             )}
 
-            <form onSubmit={handleBookAppointment} className="flex flex-col flex-1 min-h-0">
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
+            <form onSubmit={handleBookAppointment} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 sm:px-5 py-3.5 space-y-3.5">
               {familyMembers.length > 0 && (
                 <div>
                   <label className="text-xs font-semibold text-cyan-300 block mb-1">
@@ -682,10 +682,10 @@ function DoctorsContent() {
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-xs font-semibold text-slate-300">
-                    Available Sessions (Serial Token Queue)
+                    Available Sessions (2-Hr Window · Token Queue)
                   </label>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
                       bookingDocMode === 'AUTO'
                         ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                         : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
@@ -694,10 +694,14 @@ function DoctorsContent() {
                     {bookingDocMode === 'AUTO' ? '⚡ Instant Auto-Confirm' : '🛡️ Doctor Review'}
                   </span>
                 </div>
-                {availabilityLoading ? <p className="text-[11px] text-slate-400">Checking booked tokens…</p> : bookingSlots.length ? <div className="grid grid-cols-2 gap-2">
+                <p className="text-[11px] text-slate-400 mb-2">
+                  প্রতিটি স্লটের সময়কাল ২ ঘণ্টা—এই ২ ঘণ্টার মধ্যে আপনার টোকেন সিরিয়াল অনুযায়ী ভিডিও কলে কথা বলতে পারবেন।
+                </p>
+                {availabilityLoading ? <p className="text-[11px] text-slate-400">Checking booked tokens…</p> : bookingSlots.length ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {bookingSlots.map((trimmed) => {
                     const isSelected = selectedSlot === trimmed;
                     const detail = slotDetails[trimmed];
+                    const rangeLabel = formatSlotTimeRange(trimmed);
                     return (
                       <button
                         key={trimmed}
@@ -709,7 +713,7 @@ function DoctorsContent() {
                             : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
                         }`}
                       >
-                        <div className="text-xs font-bold">{trimmed}</div>
+                        <div className="text-xs font-bold">{rangeLabel}</div>
                         {detail && (
                           <div className={`text-[10px] ${isSelected ? 'text-slate-900 font-semibold' : 'text-slate-400'}`}>
                             {detail.bookedCount}/{detail.maxPerSlot} booked · Next Token #{detail.nextSerial}
@@ -807,15 +811,15 @@ function DoctorsContent() {
               </div>
               </div>
 
-              <div className="shrink-0 px-5 py-4 border-t border-white/10 bg-slate-950/70 space-y-3">
-                <div className="p-3 rounded-xl bg-slate-900/80 border border-white/10 flex items-center justify-between text-xs">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/10 bg-slate-950/90 space-y-2.5">
+                <div className="px-3 py-2.5 rounded-xl bg-slate-900/80 border border-white/10 flex items-center justify-between text-xs">
                   <span className="text-slate-400">Consultation Fee</span>
                   <span className="font-bold text-emerald-400 text-sm">
                     {formatCurrencyBDT(bookingDoc.consultationFee)}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-end gap-3">
+                <div className="flex items-center justify-end gap-2.5">
                   <button
                     type="button"
                     onClick={() => setBookingDoc(null)}
@@ -826,9 +830,13 @@ function DoctorsContent() {
                   <button
                     type="submit"
                     disabled={bookingLoading || availabilityLoading || !selectedSlot || bookingSlots.length === 0}
-                    className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
+                    className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
                   >
-                    {bookingLoading ? 'Sending Request...' : 'Send Booking Request'}
+                    {bookingLoading
+                      ? 'Confirming...'
+                      : bookingDocMode === 'AUTO'
+                        ? 'Confirm Book'
+                        : 'Send Booking Request'}
                   </button>
                 </div>
               </div>

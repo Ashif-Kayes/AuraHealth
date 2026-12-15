@@ -119,7 +119,29 @@ export function availableDayNames(schedule: WeeklySchedule): WeekDay[] {
   return WEEK_DAYS.filter((day) => schedule[day].length > 0);
 }
 
-export const SLOT_DURATION_MINUTES = 60;
+export const SLOT_DURATION_MINUTES = 120;
+
+/**
+ * Formats a start slot like `"11:00 AM"` into a 2-hour window label like `"11:00 AM – 01:00 PM"`.
+ */
+export function formatSlotTimeRange(timeSlot: string, durationMinutes = SLOT_DURATION_MINUTES): string {
+  const { baseSlot } = parseSlotTokenLabel(timeSlot);
+  const match = baseSlot.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return baseSlot;
+
+  let startHour = Number(match[1]) % 12;
+  const startMinute = Number(match[2]);
+  if (match[3].toUpperCase() === 'PM') startHour += 12;
+
+  const endTotalMinutes = (startHour * 60 + startMinute + durationMinutes) % (24 * 60);
+  const endHour24 = Math.floor(endTotalMinutes / 60);
+  const endMinute = endTotalMinutes % 60;
+
+  const formatPart = (h24: number, m: number) =>
+    `${String(h24 % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h24 >= 12 ? 'PM' : 'AM'}`;
+
+  return `${formatPart(startHour, startMinute)} – ${formatPart(endHour24, endMinute)}`;
+}
 
 export interface ParsedSlotToken {
   baseSlot: string;
