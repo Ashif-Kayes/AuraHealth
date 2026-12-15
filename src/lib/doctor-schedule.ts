@@ -146,7 +146,7 @@ export function formatSlotTimeRange(timeSlot: string, durationMinutes = SLOT_DUR
 export interface ParsedSlotToken {
   baseSlot: string;
   serialNumber: number | null;
-  statusTag: 'DECLINED' | 'CANCELLED' | null;
+  statusTag: 'DECLINED' | 'CANCELLED' | 'COMPLETED' | null;
 }
 
 /**
@@ -158,8 +158,10 @@ export function parseSlotTokenLabel(timeSlot: string): ParsedSlotToken {
     ? 'CANCELLED'
     : raw.includes('(Declined-')
       ? 'DECLINED'
-      : null;
-  const stripped = raw.replace(/\s*\((Declined|Cancelled)-[^)]+\)/g, '').trim();
+      : raw.includes('(Done-')
+        ? 'COMPLETED'
+        : null;
+  const stripped = raw.replace(/\s*\((Declined|Cancelled|Done)-[^)]+\)/g, '').trim();
   const serialMatch = stripped.match(/^(.*?)\s*#(\d+)$/);
   if (serialMatch) {
     return {

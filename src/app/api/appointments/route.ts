@@ -18,6 +18,7 @@ import {
   DEFAULT_QUEUE_STATE,
   getSessionQueueState,
   getSessionQueueStateMap,
+  recompactSessionTokens,
   resolveSessionQueueMetrics,
   sessionQueueTitle,
 } from '@/lib/queue-service';
@@ -105,14 +106,46 @@ async function attachQueueMetricsToAppointments<
     grouped.set(key, list);
   }
 
-  grouped.forEach((groupRows, key) => {
+  for (const [key, groupRows] of Array.from(grouped.entries())) {
     const [doctorId, appointmentDate, baseSlot] = key.split('::');
     const doctorUserId = docUserIdByDocId.get(doctorId) || '';
     const title = sessionQueueTitle(appointmentDate, baseSlot);
-    const state = queueStateMap.get(`${doctorUserId}::${title}`) || DEFAULT_QUEUE_STATE;
+
+    // Self-heal token gaps (e.g. Token #1 removed/completed -> #2 becomes #1, #3 becomes #2)
+    const sortedActive = [...groupRows].sort((a, b) => {
+      const sa = parseSlotTokenLabel(a.timeSlot).serialNumber ?? 9999;
+      const sb = parseSlotTokenLabel(b.timeSlot).serialNumber ?? 9999;
+      if (sa !== sb) return sa - sb;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+    const hasGapOrUnnumbered = sortedActive.some(
+      (r, idx) => r.timeSlot !== `${baseSlot} #${idx + 1}`
+    );
+
+    if (hasGapOrUnnumbered && baseSlot) {
+      const { newSlotById } = await recompactSessionTokens({
+        doctorId,
+        doctorUserId,
+        appointmentDate,
+        baseSlot,
+      });
+      for (const s of groupRows) {
+        const healed = newSlotById.get(s.id);
+        if (healed) s.timeSlot = healed;
+      }
+      for (const r of rows) {
+        const healed = newSlotById.get(r.id);
+        if (healed) r.timeSlot = healed;
+      }
+    }
+
+    const state =
+      hasGapOrUnnumbered && doctorUserId
+        ? await getSessionQueueState(doctorUserId, appointmentDate, baseSlot)
+        : queueStateMap.get(`${doctorUserId}::${title}`) || DEFAULT_QUEUE_STATE;
     const metrics = resolveSessionQueueMetrics(groupRows, state, docTimeSlotsByDocId.get(doctorId));
     metrics.forEach((info, aptId) => result.set(aptId, info));
-  });
+  }
 
   return result;
 }
@@ -750,12 +783,15 @@ export async function PATCH(req: Request) {
 
     const appointmentId = typeof body.appointmentId === 'string' ? body.appointmentId : '';
     const action =
-      body.action === 'CONFIRM' || body.action === 'DECLINE' || body.action === 'CANCEL'
+      body.action === 'CONFIRM' ||
+      body.action === 'DECLINE' ||
+      body.action === 'CANCEL' ||
+      body.action === 'RESCHEDULE'
         ? body.action
         : null;
     if (!appointmentId || !action) {
       return NextResponse.json(
-        { error: 'appointmentId and action (CONFIRM/DECLINE/CANCEL) are required.' },
+        { error: 'appointmentId and action (CONFIRM/DECLINE/CANCEL/RESCHEDULE) are required.' },
         { status: 400 }
       );
     }
@@ -789,6 +825,16 @@ export async function PATCH(req: Request) {
         },
       });
 
+      const { baseSlot } = parseSlotTokenLabel(existing.timeSlot);
+      if (baseSlot) {
+        await recompactSessionTokens({
+          doctorId: existing.doctorId,
+          appointmentDate: existing.appointmentDate,
+          baseSlot,
+          removedId: existing.id,
+        });
+      }
+
       await prisma.auditLog.create({
         data: {
           action: 'APPOINTMENT_CANCELLED_BY_PATIENT',
@@ -804,14 +850,56 @@ export async function PATCH(req: Request) {
       });
     }
 
-    // Doctor Confirm / Decline for Pending requests
+    // Doctor actions (Confirm / Decline / Reschedule)
     if (user.role !== 'DOCTOR' || !user.doctorProfile) {
-      return NextResponse.json({ error: 'Only doctors can confirm or decline requests.' }, { status: 403 });
+      return NextResponse.json({ error: 'Only doctors can manage requests.' }, { status: 403 });
     }
 
     if (existing.doctorId !== user.doctorProfile.id) {
       return NextResponse.json({ error: 'Appointment request not found.' }, { status: 404 });
     }
+
+    // Doctor Reschedule: push patient's token to LAST in the slot queue & advance all remaining patients by 1
+    if (action === 'RESCHEDULE') {
+      if (existing.status !== 'PENDING' && existing.status !== 'CONFIRMED') {
+        return NextResponse.json(
+          { error: `Cannot reschedule an appointment in ${existing.status} state.` },
+          { status: 400 }
+        );
+      }
+
+      const { baseSlot } = parseSlotTokenLabel(existing.timeSlot);
+      if (!baseSlot) {
+        return NextResponse.json({ error: 'Invalid time slot for rescheduling.' }, { status: 400 });
+      }
+
+      const { serialById, newSlotById } = await recompactSessionTokens({
+        doctorId: existing.doctorId,
+        doctorUserId: user.id,
+        appointmentDate: existing.appointmentDate,
+        baseSlot,
+        moveToEndId: existing.id,
+      });
+
+      const newSerial = serialById.get(existing.id) ?? 1;
+      const newTimeSlot = newSlotById.get(existing.id) ?? existing.timeSlot;
+
+      await prisma.auditLog.create({
+        data: {
+          action: 'APPOINTMENT_RESCHEDULED_TO_END',
+          actorRole: 'DOCTOR',
+          details: `Doctor ${user.name} rescheduled ${existing.id} (${existing.appointmentDate} ${baseSlot}) to last Token #${newSerial}.`,
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        newSerial,
+        newTimeSlot,
+        message: `Patient rescheduled to last position (Token #${newSerial}). Next patients shifted ahead.`,
+      });
+    }
+
     if (existing.status !== 'PENDING') {
       return NextResponse.json({ error: `Cannot ${action.toLowerCase()} an appointment already in ${existing.status} state.` }, { status: 400 });
     }
@@ -830,6 +918,19 @@ export async function PATCH(req: Request) {
               timeSlot: `${existing.timeSlot} (Declined-${existing.id.slice(0, 4)})`,
             },
           });
+
+    if (action === 'DECLINE') {
+      const { baseSlot } = parseSlotTokenLabel(existing.timeSlot);
+      if (baseSlot) {
+        await recompactSessionTokens({
+          doctorId: existing.doctorId,
+          doctorUserId: user.id,
+          appointmentDate: existing.appointmentDate,
+          baseSlot,
+          removedId: existing.id,
+        });
+      }
+    }
 
     await prisma.auditLog.create({
       data: {
@@ -918,6 +1019,19 @@ export async function DELETE(req: Request) {
     });
 
     await prisma.appointment.delete({ where: { id: existing.id } });
+
+    if (existing.status === 'PENDING' || existing.status === 'CONFIRMED') {
+      const { baseSlot } = parseSlotTokenLabel(existing.timeSlot);
+      if (baseSlot) {
+        await recompactSessionTokens({
+          doctorId: existing.doctorId,
+          doctorUserId: isDoctorOwner ? user.id : undefined,
+          appointmentDate: existing.appointmentDate,
+          baseSlot,
+          removedId: existing.id,
+        });
+      }
+    }
 
     await prisma.auditLog.create({
       data: {

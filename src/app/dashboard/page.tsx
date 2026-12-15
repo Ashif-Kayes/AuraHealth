@@ -25,6 +25,7 @@ import {
   BellRing,
   XCircle,
   Trash2,
+  RotateCcw,
 } from 'lucide-react';
 import VitalTracker from '@/components/VitalTracker';
 import MedicalVault from '@/components/MedicalVault';
@@ -65,6 +66,8 @@ export default function DashboardPage() {
   const [cancellingAptId, setCancellingAptId] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState('');
   const [removingDocAptId, setRemovingDocAptId] = useState<string | null>(null);
+  const [reschedulingDocAptId, setReschedulingDocAptId] = useState<string | null>(null);
+  const [rescheduleNotice, setRescheduleNotice] = useState('');
   const [clearingCancelled, setClearingCancelled] = useState(false);
 
   const pickUpcomingAppointment = (apps: AppointmentData[], currentNow = new Date()): AppointmentData | null => {
@@ -183,6 +186,28 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDoctorReschedule = async (appointmentId: string) => {
+    setReschedulingDocAptId(appointmentId);
+    setReviewActionError('');
+    setRescheduleNotice('');
+    try {
+      const res = await fetch('/api/appointments', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appointmentId, action: 'RESCHEDULE' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not reschedule patient token.');
+      setRescheduleNotice(data.message || 'Patient moved to last token; remaining patients shifted forward.');
+      await loadAppointments('DOCTOR', null);
+      setTimeout(() => setRescheduleNotice(''), 4500);
+    } catch (err) {
+      setReviewActionError(err instanceof Error ? err.message : 'Unable to reschedule appointment.');
+    } finally {
+      setReschedulingDocAptId(null);
+    }
+  };
+
   const handleDoctorClearCancelled = async () => {
     setClearingCancelled(true);
     const previous = appointments;
@@ -251,20 +276,19 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.role]);
 
-  // Light Patient sync when waiting in a live queue so "Your Turn!" lights up automatically
+  // Light Patient sync when waiting in a live queue so token updates & "Your Turn!" light up automatically
   useEffect(() => {
     if (user?.role !== 'PATIENT') return;
-    const todayStr = currentClinicDate(now);
-    const hasTodayQueue = appointments.some(
-      (a) => a.status === 'CONFIRMED' && a.appointmentDate === todayStr
+    const hasActiveQueue = appointments.some(
+      (a) => a.status === 'CONFIRMED' || a.status === 'PENDING'
     );
-    if (!hasTodayQueue) return;
+    if (!hasActiveQueue) return;
     const syncPatient = () => {
       if (document.visibilityState === 'visible') {
         loadAppointments('PATIENT', activeProfile?.id || null);
       }
     };
-    const interval = setInterval(syncPatient, 7000);
+    const interval = setInterval(syncPatient, 4000);
     window.addEventListener('focus', syncPatient);
     return () => {
       clearInterval(interval);
@@ -526,6 +550,20 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          {rescheduleNotice && (
+            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{rescheduleNotice}</span>
+            </div>
+          )}
+
+          {reviewActionError && !reviewingApt && (
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{reviewActionError}</span>
+            </div>
+          )}
+
           {appointments.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               {appointments.map((apt) => {
@@ -733,6 +771,19 @@ export default function DashboardPage() {
                           <span>Rx</span>
                         </Link>
                       </>
+                    )}
+
+                    {(apt.status === 'CONFIRMED' || apt.status === 'PENDING') && (
+                      <button
+                        type="button"
+                        disabled={reschedulingDocAptId === apt.id}
+                        onClick={() => handleDoctorReschedule(apt.id)}
+                        title="Move patient token to last in queue & shift next patients ahead"
+                        className="flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-bold bg-amber-500/15 light:bg-amber-100 hover:bg-amber-500/25 light:hover:bg-amber-200 text-amber-300 light:text-amber-800 border border-amber-500/30 light:border-amber-300 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>{reschedulingDocAptId === apt.id ? 'Moving...' : 'Reschedule'}</span>
+                      </button>
                     )}
 
                     <button

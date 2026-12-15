@@ -203,6 +203,146 @@ export function resolveSessionQueueMetrics(
   return result;
 }
 
+/**
+ * Re-numbers all active (PENDING/CONFIRMED) appointments in a `(doctorId, appointmentDate, baseSlot)`
+ * session sequentially `#1, #2, ..., #N` so removing, cancelling, or rescheduling automatically shifts
+ * subsequent patients forward. If `moveToEndId` is provided, that appointment is moved to the end (`#N`).
+ */
+export async function recompactSessionTokens(options: {
+  doctorId: string;
+  doctorUserId?: string;
+  appointmentDate: string;
+  baseSlot: string;
+  moveToEndId?: string;
+  removedId?: string;
+}): Promise<{ serialById: Map<string, number>; newSlotById: Map<string, string> }> {
+  const { doctorId, appointmentDate, baseSlot, moveToEndId, removedId } = options;
+  let { doctorUserId } = options;
+
+  const sameDayRows = await prisma.appointment.findMany({
+    where: {
+      doctorId,
+      appointmentDate,
+    },
+    select: {
+      id: true,
+      timeSlot: true,
+      status: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  const activeRows = sameDayRows
+    .filter(
+      (r) =>
+        (r.status === 'PENDING' || r.status === 'CONFIRMED') &&
+        parseSlotTokenLabel(r.timeSlot).baseSlot === baseSlot
+    )
+    .sort((a, b) => {
+      const sa = parseSlotTokenLabel(a.timeSlot).serialNumber ?? 9999;
+      const sb = parseSlotTokenLabel(b.timeSlot).serialNumber ?? 9999;
+      if (sa !== sb) return sa - sb;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+
+  let ordered = activeRows;
+  if (moveToEndId) {
+    const moved = activeRows.find((r) => r.id === moveToEndId);
+    if (moved) {
+      ordered = [...activeRows.filter((r) => r.id !== moveToEndId), moved];
+    }
+  }
+
+  const serialById = new Map<string, number>();
+  const newSlotById = new Map<string, string>();
+  const targetSlotsNeeded = new Set<string>();
+
+  ordered.forEach((row, idx) => {
+    const serial = idx + 1;
+    const targetSlot = `${baseSlot} #${serial}`;
+    serialById.set(row.id, serial);
+    newSlotById.set(row.id, targetSlot);
+    targetSlotsNeeded.add(targetSlot);
+  });
+
+  const rowsToChange = ordered.filter((row) => row.timeSlot !== newSlotById.get(row.id));
+
+  // If any COMPLETED/inactive row still holds one of the compacted target strings, append (Done-xxxx)
+  // so it preserves history while freeing the [doctorId, appointmentDate, timeSlot] unique constraint.
+  const blockingInactive = sameDayRows.filter(
+    (r) =>
+      r.status !== 'PENDING' &&
+      r.status !== 'CONFIRMED' &&
+      targetSlotsNeeded.has(r.timeSlot)
+  );
+
+  if (rowsToChange.length > 0 || blockingInactive.length > 0) {
+    await prisma.$transaction(async (tx) => {
+      for (const blk of blockingInactive) {
+        await tx.appointment.update({
+          where: { id: blk.id },
+          data: { timeSlot: `${blk.timeSlot} (Done-${blk.id.slice(0, 4)})` },
+        });
+      }
+      for (const row of rowsToChange) {
+        await tx.appointment.update({
+          where: { id: row.id },
+          data: { timeSlot: `${baseSlot} #__tmp_${row.id.slice(0, 8)}` },
+        });
+      }
+      for (const row of rowsToChange) {
+        const finalSlot = newSlotById.get(row.id)!;
+        await tx.appointment.update({
+          where: { id: row.id },
+          data: { timeSlot: finalSlot },
+        });
+      }
+    });
+  }
+
+  if (!doctorUserId) {
+    const doc = await prisma.doctorProfile.findUnique({
+      where: { id: doctorId },
+      select: { userId: true },
+    });
+    doctorUserId = doc?.userId;
+  }
+
+  if (doctorUserId) {
+    const state = await getSessionQueueState(doctorUserId, appointmentDate, baseSlot);
+    const excludeId = removedId || moveToEndId;
+    const nextHeld = state.heldIds.filter((id) => id !== removedId && id !== moveToEndId);
+    const confirmedOrdered = ordered.filter((r) => r.status === 'CONFIRMED');
+    let nextActive = state.activeAppointmentId;
+
+    const activeStillConfirmed = Boolean(
+      nextActive && nextActive !== excludeId && confirmedOrdered.some((r) => r.id === nextActive)
+    );
+    if (!activeStillConfirmed) {
+      const nextCandidate =
+        confirmedOrdered.find((r) => r.id !== moveToEndId && !nextHeld.includes(r.id)) ||
+        confirmedOrdered.find((r) => !nextHeld.includes(r.id)) ||
+        confirmedOrdered[0] ||
+        null;
+      nextActive = nextCandidate ? nextCandidate.id : null;
+    }
+
+    const heldChanged = nextHeld.length !== state.heldIds.length;
+    const activeChanged = nextActive !== state.activeAppointmentId;
+    if (heldChanged || activeChanged) {
+      await saveSessionQueueState(doctorUserId, appointmentDate, baseSlot, {
+        ...state,
+        activeAppointmentId: nextActive,
+        calledAtIso: activeChanged ? new Date().toISOString() : state.calledAtIso,
+        heldIds: nextHeld,
+      });
+    }
+  }
+
+  return { serialById, newSlotById };
+}
+
 export async function buildAppointmentPatientBrief(
   appointmentId: string,
   patientId: string,

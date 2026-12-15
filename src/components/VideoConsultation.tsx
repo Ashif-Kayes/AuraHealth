@@ -188,7 +188,6 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   const [streamError, setStreamError] = useState<string>('');
   const [connectionStatus, setConnectionStatus] = useState('Requesting camera and microphone…');
   const [connected, setConnected] = useState(false);
-  const [needsUserPlay, setNeedsUserPlay] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
   const [sharingScreen, setSharingScreen] = useState(false);
   const [canShareScreen, setCanShareScreen] = useState(false);
@@ -269,13 +268,27 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
   }, [isFullscreen]);
 
   const isBluetoothOrHeadsetLabel = (label: string) =>
-    /bluetooth|headset|headphone|earphone|earbuds|airpods|buds|hands-free|handsfree|wired|usb audio|sco/i.test(
+    /bluetooth|\bbt\b|\bbth\b|a2dp|hfp|\bsco\b|headset|headphone|earphone|earbud|airpod|buds|airdopes|neckband|\btws\b|wireless|hands-free|handsfree|wired|usb audio|jbl|sony|boat|beats|bose|soundcore|anker|oneplus|realme|redmi|qcy|edifier/i.test(
+      label
+    ) && !/virtual|obs|nvidia|steam|vb-cable|voicemeeter/i.test(label);
+
+  const isBuiltInDeviceLabel = (label: string) =>
+    !label ||
+    /built-in|internal|phone mic|bottom mic|top mic|speakerphone|microphone array|realtek|amd|intel|high definition audio|\(speaker\)|default/i.test(
       label
     );
 
   const pickBluetoothDevice = (list: MediaDeviceInfo[]) =>
-    list.find((d) => d.deviceId !== 'default' && isBluetoothOrHeadsetLabel(d.label)) ||
-    list.find((d) => isBluetoothOrHeadsetLabel(d.label));
+    list.find((d) => d.deviceId !== 'default' && d.deviceId !== 'communications' && isBluetoothOrHeadsetLabel(d.label)) ||
+    list.find((d) => isBluetoothOrHeadsetLabel(d.label)) ||
+    list.find(
+      (d) =>
+        d.deviceId !== 'default' &&
+        d.deviceId !== 'communications' &&
+        Boolean(d.label) &&
+        !isBuiltInDeviceLabel(d.label) &&
+        !/virtual|obs|nvidia|steam|vb-cable|voicemeeter/i.test(d.label)
+    );
 
   const refreshMediaDevices = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
@@ -317,7 +330,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         if (audioRouteRef.current !== 'bluetooth' || outChanged || micChanged || snapshotChanged) {
           activeBtOutIdRef.current = btOut?.deviceId || activeBtOutIdRef.current;
           activeBtMicIdRef.current = btIn?.deviceId || activeBtMicIdRef.current;
-          await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, false, true);
+          await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, audioRouteRef.current === 'bluetooth', true);
         }
       } else if (audioRouteRef.current === 'bluetooth') {
         activeBtOutIdRef.current = null;
@@ -335,10 +348,16 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       if (scoTimer) clearTimeout(scoTimer);
       scoTimer = setTimeout(() => {
         void reconcileAudioDevices(true);
-      }, 1200);
+      }, 1000);
     };
+    const pollTimer = setInterval(() => {
+      if (localStreamRef.current && document.visibilityState === 'visible') {
+        void reconcileAudioDevices(false);
+      }
+    }, 3000);
     navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
     return () => {
+      clearInterval(pollTimer);
       if (scoTimer) clearTimeout(scoTimer);
       navigator.mediaDevices.removeEventListener?.('devicechange', onDeviceChange);
     };
@@ -419,10 +438,22 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     }
     try {
       await videoEl.play();
-      setNeedsUserPlay(false);
     } catch {
-      // Mobile Safari / Chrome autoplay policy may require explicit tap for unmuted video
-      setNeedsUserPlay(true);
+      // Auto-start video immediately (muted fallback if strict browser blocks unmuted autoplay)
+      // and unlock audio seamlessly on the next touch/click anywhere without showing any blocking tap overlay
+      videoEl.muted = true;
+      await videoEl.play().catch(() => {});
+      const unlockAudio = () => {
+        if (!remoteVideoRef.current) return;
+        remoteVideoRef.current.muted = false;
+        void remoteVideoRef.current.play().catch(() => {});
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('touchstart', unlockAudio);
+        window.removeEventListener('keydown', unlockAudio);
+      };
+      window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+      window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+      window.addEventListener('keydown', unlockAudio, { once: true, passive: true });
     }
   }, []);
 
@@ -513,7 +544,6 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           callTimeout = null;
         }
         setConnected(false);
-        setNeedsUserPlay(false);
         setConnectionStatus(
           callConnected
             ? 'Participant disconnected — waiting to reconnect…'
@@ -708,12 +738,14 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       }
       void refreshMediaDevices().then(({ outputs, inputs }) => {
         if (disposed) return;
-        const btOut = outputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
-        const btIn = inputs.find((d) => isBluetoothOrHeadsetLabel(d.label));
+        const btOut = pickBluetoothDevice(outputs);
+        const btIn = pickBluetoothDevice(inputs);
         if (btOut || btIn) {
           audioRouteRef.current = 'bluetooth';
           setAudioRoute('bluetooth');
-          void switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, true);
+          activeBtOutIdRef.current = btOut?.deviceId || null;
+          activeBtMicIdRef.current = btIn?.deviceId || null;
+          void switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, true, true);
         }
       });
 
@@ -848,21 +880,9 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
     };
   }, [appointment.id, currentUser.role, reconnectTick, mergeRelayMessages, playRemoteStream]);
 
-  const handleManualPlay = async () => {
-    const videoEl = remoteVideoRef.current;
-    if (!videoEl || !remoteStreamRef.current) return;
-    videoEl.srcObject = remoteStreamRef.current;
-    videoEl.muted = false;
-    try {
-      await videoEl.play();
-      setNeedsUserPlay(false);
-    } catch {}
-  };
-
   const handleManualReconnect = () => {
     teardownRef.current();
     setConnected(false);
-    setNeedsUserPlay(false);
     setConnectionStatus('Reconnecting camera & video room…');
     latestOtherPeerIdRef.current = null;
     lastDialedPeerIdRef.current = null;
@@ -1030,12 +1050,14 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       const videoEl = remoteVideoRef.current as
         | (HTMLVideoElement & { setSinkId?: (sinkId: string) => Promise<void> })
         | null;
-      if (videoEl && typeof videoEl.setSinkId === 'function' && targetOutput?.deviceId) {
+      const resolvedSinkId =
+        targetOutput?.deviceId || (target === 'speaker' ? 'default' : '');
+      if (videoEl && typeof videoEl.setSinkId === 'function' && resolvedSinkId) {
         try {
-          await videoEl.setSinkId(targetOutput.deviceId);
-          selectedOutputIdRef.current = targetOutput.deviceId;
-          setSelectedOutputId(targetOutput.deviceId);
-          activeBtOutIdRef.current = target === 'bluetooth' ? targetOutput.deviceId : null;
+          await videoEl.setSinkId(resolvedSinkId);
+          selectedOutputIdRef.current = resolvedSinkId;
+          setSelectedOutputId(resolvedSinkId);
+          activeBtOutIdRef.current = target === 'bluetooth' ? resolvedSinkId : null;
           sinkApplied = true;
         } catch {}
       }
@@ -1564,22 +1586,6 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
                   অপর প্রান্ত জয়েন করা মাত্রই স্বয়ংক্রিয়ভাবে ভিডিও যুক্ত হয়ে যাবে।
                 </p>
               </div>
-            )}
-
-            {/* Mobile Autoplay Unblock Overlay */}
-            {connected && needsUserPlay && (
-              <button
-                type="button"
-                onClick={handleManualPlay}
-                className="absolute inset-0 z-20 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-white cursor-pointer"
-              >
-                <div className="w-16 h-16 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center shadow-xl shadow-emerald-500/40 animate-bounce">
-                  <Volume2 className="w-8 h-8" />
-                </div>
-                <span className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs sm:text-sm">
-                  ভিডিও ও অডিও চালু করতে ট্যাপ করুন
-                </span>
-              </button>
             )}
 
             {/* Local Video Picture-in-Picture */}
