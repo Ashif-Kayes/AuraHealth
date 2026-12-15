@@ -23,12 +23,18 @@ export async function GET(req: Request) {
       where.department = { contains: department, mode: 'insensitive' };
     }
 
-    if (maxFee) {
-      where.consultationFee = { lte: parseFloat(maxFee) };
+    if (maxFee && maxFee !== 'ALL') {
+      const parsedFee = parseFloat(maxFee);
+      if (!Number.isNaN(parsedFee)) {
+        where.consultationFee = { lte: parsedFee };
+      }
     }
 
     if (minRating) {
-      where.rating = { gte: parseFloat(minRating) };
+      const parsedRating = parseFloat(minRating);
+      if (!Number.isNaN(parsedRating) && parsedRating > 0) {
+        where.rating = { gte: parsedRating };
+      }
     }
 
     if (availability) {
@@ -38,7 +44,11 @@ export async function GET(req: Request) {
     if (query) {
       where.OR = [
         { specialization: { contains: query, mode: 'insensitive' } },
+        { department: { contains: query, mode: 'insensitive' } },
         { hospital: { contains: query, mode: 'insensitive' } },
+        { degrees: { contains: query, mode: 'insensitive' } },
+        { bmdcRegNum: { contains: query, mode: 'insensitive' } },
+        { bio: { contains: query, mode: 'insensitive' } },
         { user: { name: { contains: query, mode: 'insensitive' } } },
       ];
     }

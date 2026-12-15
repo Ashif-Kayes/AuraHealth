@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Search,
@@ -26,13 +26,14 @@ function DoctorsContent() {
   const searchParams = useSearchParams();
   const initialDepartment = searchParams.get('department') || 'ALL';
 
-  const [doctors, setDoctors] = useState<DoctorProfileData[]>([]);
+  const [allDoctors, setAllDoctors] = useState<DoctorProfileData[]>([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(true);
   const [familyMembers, setFamilyMembers] = useState<FamilyMemberData[]>([]);
   const [selectedFamilyMemberId, setSelectedFamilyMemberId] = useState<string>('');
   // Filters (FR-07)
   const [department, setDepartment] = useState(initialDepartment);
   const [searchQuery, setSearchQuery] = useState('');
-  const [maxFee, setMaxFee] = useState<string>('2000');
+  const [maxFee, setMaxFee] = useState<string>('ALL');
   const [minRating, setMinRating] = useState<string>('0');
 
   // Booking Modal State (FR-08, NFR-03)
@@ -57,36 +58,34 @@ function DoctorsContent() {
 
   const fetchDoctors = async () => {
     try {
-      const params = new URLSearchParams();
-      if (department !== 'ALL') params.append('department', department);
-      if (searchQuery) params.append('query', searchQuery);
-      if (maxFee) params.append('maxFee', maxFee);
-      if (minRating && minRating !== '0') params.append('minRating', minRating);
-
-      const res = await fetch(`/api/doctors?${params.toString()}`);
+      const res = await fetch('/api/doctors', { cache: 'no-store' });
       const data = await res.json();
-      if (data.doctors) {
-        setDoctors(data.doctors);
-        if (department === 'ALL' && !searchQuery) {
+      if (Array.isArray(data.doctors)) {
+        setAllDoctors(data.doctors);
+        try {
           sessionStorage.setItem('aura_cached_doctors', JSON.stringify(data.doctors));
-        }
+        } catch {}
       }
     } catch (err) {
       console.error('Fetch doctors error:', err);
+    } finally {
+      setLoadingDoctors(false);
     }
   };
 
   useEffect(() => {
-    if (department === 'ALL' && !searchQuery && maxFee === '2000' && minRating === '0') {
+    try {
       const cached = sessionStorage.getItem('aura_cached_doctors');
       if (cached) {
-        try {
-          setDoctors(JSON.parse(cached));
-        } catch (e) {}
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setAllDoctors(parsed);
+          setLoadingDoctors(false);
+        }
       }
-    }
+    } catch {}
     fetchDoctors();
-  }, [department, maxFee, minRating]);
+  }, []);
 
   useEffect(() => {
     const syncActive = () => {
@@ -173,7 +172,16 @@ function DoctorsContent() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchDoctors();
+    if (allDoctors.length === 0) {
+      fetchDoctors();
+    }
+  };
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setDepartment('ALL');
+    setMaxFee('ALL');
+    setMinRating('0');
   };
 
   const openBookingModal = (doc: DoctorProfileData) => {
@@ -270,21 +278,86 @@ function DoctorsContent() {
     }
   };
 
-  const departmentsList = [
-    'ALL',
-    'Cardiology',
-    'Neurology',
-    'Gynecology',
-    'Dermatology',
-    'Pediatrics',
-    'Orthopedics',
-    'Endocrinology',
-    'Gastroenterology',
-    'ENT',
-    'Psychiatry',
-    'Ophthalmology',
-    'Pulmonology',
-  ];
+  const departmentsList = useMemo(() => {
+    const defaults = [
+      'ALL',
+      'Medicine',
+      'Cardiology',
+      'Neurology',
+      'Gynecology',
+      'Dermatology',
+      'Pediatrics',
+      'Orthopedics',
+      'Endocrinology',
+      'Gastroenterology',
+      'ENT',
+      'Psychiatry',
+      'General Surgery',
+      'Ophthalmology',
+      'Pulmonology',
+    ];
+    const extra = allDoctors
+      .map((d) => d.department?.trim())
+      .filter((d): d is string => Boolean(d) && !defaults.some((item) => item.toLowerCase() === d.toLowerCase()));
+    return [...defaults, ...Array.from(new Set(extra))];
+  }, [allDoctors]);
+
+  const doctors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    const maxFeeNum = maxFee !== 'ALL' ? Number(maxFee) : null;
+    const minRatingNum = minRating !== '0' ? Number(minRating) : 0;
+
+    const list = allDoctors.filter((doc) => {
+      if (department !== 'ALL') {
+        const depMatch =
+          doc.department?.toLowerCase().includes(department.toLowerCase()) ||
+          doc.specialization?.toLowerCase().includes(department.toLowerCase());
+        if (!depMatch) return false;
+      }
+
+      if (maxFeeNum !== null && !Number.isNaN(maxFeeNum) && doc.consultationFee > maxFeeNum) {
+        return false;
+      }
+
+      if (minRatingNum > 0 && doc.rating < minRatingNum) {
+        return false;
+      }
+
+      if (terms.length > 0) {
+        const haystack = [
+          doc.user?.name,
+          doc.specialization,
+          doc.department,
+          doc.hospital,
+          doc.degrees,
+          doc.bmdcRegNum,
+          doc.bio,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!terms.every((t) => haystack.includes(t))) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    if (!q) return list;
+
+    return [...list].sort((a, b) => {
+      const aName = (a.user?.name || '').toLowerCase();
+      const bName = (b.user?.name || '').toLowerCase();
+      const aScore = aName.startsWith(q) ? 3 : aName.includes(q) ? 2 : 1;
+      const bScore = bName.startsWith(q) ? 3 : bName.includes(q) ? 2 : 1;
+      if (aScore !== bScore) return bScore - aScore;
+      return b.rating - a.rating;
+    });
+  }, [allDoctors, department, maxFee, minRating, searchQuery]);
+
+  const hasActiveFilter = Boolean(searchQuery.trim() || department !== 'ALL' || maxFee !== 'ALL' || minRating !== '0');
 
   const selectedBookingDay = weekDayForDate(selectedDate);
   const bookingSlots = bookingDoc && selectedBookingDay ? availableBookingSlots : [];
@@ -312,21 +385,32 @@ function DoctorsContent() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by doctor name, hospital, or symptoms..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-850 bg-slate-900 border border-white/10 text-white text-sm focus:outline-none focus:border-cyan-500"
+              placeholder="Search by doctor name, department, hospital, or BMDC..."
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-sm focus:outline-none focus:border-cyan-500"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-2.5 p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <button
             type="submit"
-            className="px-6 py-2.5 rounded-xl font-bold text-xs bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors shadow-md shadow-cyan-500/20"
+            className="px-6 py-2.5 rounded-xl font-bold text-xs bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors shadow-md shadow-cyan-500/20 cursor-pointer"
           >
             Search
           </button>
         </form>
 
         {/* Filter Badges & Controls */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/5 text-xs text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/5 text-xs text-slate-300">
+          <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <Filter className="w-3.5 h-3.5 text-cyan-400" />
             <span className="font-semibold text-slate-400">Department:</span>
@@ -350,10 +434,12 @@ function DoctorsContent() {
               onChange={(e) => setMaxFee(e.target.value)}
               className="px-2.5 py-1 rounded-lg bg-slate-800 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-500"
             >
+              <option value="ALL">All Fees</option>
+              <option value="500">Under ৳500</option>
               <option value="800">Under ৳800</option>
               <option value="1000">Under ৳1,000</option>
               <option value="1500">Under ৳1,500</option>
-              <option value="2000">All Fees</option>
+              <option value="2000">Under ৳2,000</option>
             </select>
           </div>
 
@@ -369,12 +455,42 @@ function DoctorsContent() {
               <option value="4.8">★ 4.8 & Above</option>
             </select>
           </div>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <span className="text-[11px] font-semibold text-slate-400">
+              {loadingDoctors ? 'Loading...' : `${doctors.length} doctor${doctors.length === 1 ? '' : 's'} found`}
+            </span>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Doctor Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {doctors.length > 0 ? (
+        {loadingDoctors ? (
+          Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="p-5 rounded-2xl glass-card border border-white/10 animate-pulse space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-2xl bg-white/10" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-3.5 w-28 rounded bg-white/10" />
+                  <div className="h-3 w-20 rounded bg-white/10" />
+                </div>
+              </div>
+              <div className="h-3 w-full rounded bg-white/5" />
+              <div className="h-9 w-24 rounded-xl bg-white/10 ml-auto" />
+            </div>
+          ))
+        ) : doctors.length > 0 ? (
           doctors.map((doc) => (
             <div
               key={doc.id}
