@@ -307,8 +307,11 @@ export default function DashboardPage() {
     router.prefetch('/prescriptions');
     router.prefetch('/prescriptions/create');
     router.prefetch('/doctor/profile');
+    router.prefetch('/profile');
     router.prefetch('/family');
     router.prefetch('/doctors');
+    router.prefetch('/routine');
+    router.prefetch('/admin');
 
     const prof = getActiveFamilyProfile();
     setActiveProfile(prof);

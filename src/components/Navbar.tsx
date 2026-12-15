@@ -163,14 +163,14 @@ export default function Navbar() {
       } catch (e) {}
     }
 
-    // Immediate prefetch of high-frequency routes, defer secondary routes so clicks stay crisp
+    // Immediate prefetch of high-frequency routes + fast staggered prefetch of secondary routes
     router.prefetch('/dashboard');
     router.prefetch('/profile');
     router.prefetch('/doctors');
+    router.prefetch('/doctor/profile');
+    router.prefetch('/prescriptions');
     const prefetchTimer = setTimeout(() => {
-      router.prefetch('/prescriptions');
       router.prefetch('/prescriptions/create');
-      router.prefetch('/doctor/profile');
       router.prefetch('/family');
       router.prefetch('/routine');
       router.prefetch('/emergency');
@@ -179,7 +179,7 @@ export default function Navbar() {
       router.prefetch('/pharmacy');
       router.prefetch('/hospitals');
       router.prefetch('/admin');
-    }, 800);
+    }, 120);
 
     // Single auth check on mount (avoid repetitive round-trips on every route click)
     fetch('/api/auth/me')
@@ -239,14 +239,39 @@ export default function Navbar() {
 
     const handleReqUpdate = () => refreshPatientRequests(true);
 
+    // Global instant link prefetch on pointer hover/touch + 0ms progress bar on any internal button click
+    const prefetchedHrefs = new Set<string>();
+    const handlePointerOver = (e: PointerEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest?.('a[href^="/"]') as HTMLAnchorElement | null;
+      if (!target) return;
+      const href = target.getAttribute('href');
+      if (!href || prefetchedHrefs.has(href) || target.target === '_blank') return;
+      prefetchedHrefs.add(href);
+      router.prefetch(href.split('?')[0]);
+    };
+    const handleGlobalLinkClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const target = (e.target as HTMLElement | null)?.closest?.('a[href^="/"]') as HTMLAnchorElement | null;
+      if (!target || target.target === '_blank' || target.hasAttribute('download')) return;
+      const href = target.getAttribute('href');
+      if (href && href !== pathname) {
+        setIsNavigating(true);
+        setTimeout(() => setIsNavigating(false), 2500);
+      }
+    };
+
     window.addEventListener('aura_auth_change', handleAuthChange);
     window.addEventListener('aura_appointments_updated', handleReqUpdate);
     window.addEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
+    document.addEventListener('pointerover', handlePointerOver, { passive: true });
+    document.addEventListener('click', handleGlobalLinkClick, { passive: true });
     return () => {
       clearTimeout(prefetchTimer);
       window.removeEventListener('aura_auth_change', handleAuthChange);
       window.removeEventListener('aura_appointments_updated', handleReqUpdate);
       window.removeEventListener(FAMILY_PROFILE_CHANGE_EVENT, handleProfileChange);
+      document.removeEventListener('pointerover', handlePointerOver);
+      document.removeEventListener('click', handleGlobalLinkClick);
     };
   }, [router]);
 
@@ -281,6 +306,7 @@ export default function Navbar() {
     sessionStorage.removeItem('aura_cached_appointments');
     sessionStorage.removeItem('aura_cached_req_counts');
     sessionStorage.removeItem('aura_cached_patient_profile');
+    sessionStorage.removeItem('aura_cached_doc_profile');
     sessionStorage.removeItem('aura_cached_doctors_default');
     setActiveFamilyProfile(null);
     setUser(null);

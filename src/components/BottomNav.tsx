@@ -22,20 +22,23 @@ export default function BottomNav() {
       setUser(readCachedUser());
     };
 
-    // 0ms instant hydrate from cache
-    syncAuth();
+    // 0ms instant hydrate from cache (Navbar handles /api/auth/me refresh to avoid duplicate DB calls)
+    const cached = readCachedUser();
+    setUser(cached);
 
-    fetch('/api/auth/me')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.user) {
-          setUser(data.user);
-          writeCachedUser(data.user);
-        } else {
-          setUser(null);
-        }
-      })
-      .catch(() => setUser(null));
+    if (!cached) {
+      fetch('/api/auth/me')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.user) {
+            setUser(data.user);
+            writeCachedUser(data.user);
+          } else {
+            setUser(null);
+          }
+        })
+        .catch(() => setUser(null));
+    }
 
     window.addEventListener('aura_auth_change', syncAuth);
     return () => window.removeEventListener('aura_auth_change', syncAuth);

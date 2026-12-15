@@ -19,6 +19,8 @@ export default function BackButton({ href, label, className = '' }: BackButtonPr
       <Link
         href={href}
         prefetch={true}
+        onMouseEnter={() => router.prefetch(href)}
+        onTouchStart={() => router.prefetch(href)}
         className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900/80 hover:bg-slate-800 text-cyan-400 hover:text-cyan-300 border border-cyan-500/30 hover:border-cyan-400/50 transition-all duration-150 active:scale-95 shadow-sm group shrink-0 cursor-pointer select-none ${className}`}
         title={label || 'Go back'}
         aria-label={label || 'Go back'}
@@ -30,6 +32,7 @@ export default function BackButton({ href, label, className = '' }: BackButtonPr
   }
 
   const handleBack = () => {
+    router.prefetch('/dashboard');
     if (typeof window !== 'undefined' && window.history.length > 1) {
       router.back();
     } else {

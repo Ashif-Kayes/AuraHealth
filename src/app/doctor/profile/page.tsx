@@ -189,11 +189,31 @@ export default function DoctorProfileSettingsPage() {
   };
 
   useEffect(() => {
+    try {
+      const cached = sessionStorage.getItem('aura_cached_doc_profile');
+      if (cached) {
+        hydrateFromProfile(JSON.parse(cached));
+        setLoading(false);
+      }
+    } catch {}
+
     fetch('/api/doctors/profile', { cache: 'no-store' })
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Unable to load profile.');
         hydrateFromProfile(data.profile);
+        try {
+          sessionStorage.setItem(
+            'aura_cached_doc_profile',
+            JSON.stringify({
+              ...data.profile,
+              avatar: '',
+              signatureUrl: '',
+              nidDocUrl: '',
+              passportDocUrl: '',
+            })
+          );
+        } catch {}
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));

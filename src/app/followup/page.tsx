@@ -104,12 +104,14 @@ export default function FollowupTriagePage() {
     if (cachedThreads) {
       try {
         const ths = JSON.parse(cachedThreads);
-        if (ths.length > 0) {
+        if (Array.isArray(ths)) {
           setThreads(ths);
-          setSelectedThread(ths[0]);
           setLoadingThreads(false);
-          if (ths[0].messages && ths[0].messages.length > 0) {
-            setMessages(ths[0].messages);
+          if (ths.length > 0) {
+            setSelectedThread(ths[0]);
+            if (ths[0].messages && ths[0].messages.length > 0) {
+              setMessages(ths[0].messages);
+            }
           }
         }
       } catch (e) {}
