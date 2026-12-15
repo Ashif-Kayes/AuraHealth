@@ -256,11 +256,13 @@ function ExtraRemoteVideo({
   }, [tile.stream, sinkId]);
 
   return (
-    <div className="relative w-full h-full min-h-[160px] bg-slate-950 rounded-2xl overflow-hidden border border-white/15">
+    <div className="relative w-full h-full min-h-[130px] bg-slate-900 rounded-2xl overflow-hidden border border-white/15">
       <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
-      <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-left">
-        <div className="text-[11px] font-bold text-white leading-tight">{tile.name}</div>
-        <div className="text-[10px] font-semibold text-cyan-300">{tile.roleLabel}</div>
+      <div className="absolute bottom-2 left-2 right-2 flex items-end justify-between pointer-events-none">
+        <div className="px-2 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-white/10 text-left max-w-full">
+          <div className="text-[11px] font-bold text-white leading-tight truncate">{tile.name}</div>
+          <div className="text-[9px] font-semibold text-cyan-300 truncate">{tile.roleLabel}</div>
+        </div>
       </div>
     </div>
   );
@@ -2011,17 +2013,25 @@ export default function VideoConsultation({ appointment, currentUser, participan
             className={
               isFullscreen
                 ? 'relative flex-1 w-full h-full bg-slate-950 overflow-hidden flex items-center justify-center'
-                : 'relative aspect-[3/4] sm:aspect-video min-h-[340px] max-h-[68vh] sm:max-h-none w-full rounded-2xl bg-slate-950 overflow-hidden border border-white/10 flex items-center justify-center'
+                : `relative ${remoteTiles.length >= 2 ? 'min-h-[420px] sm:aspect-video' : 'aspect-[3/4] sm:aspect-video min-h-[340px] max-h-[68vh] sm:max-h-none'} w-full rounded-2xl bg-slate-950 overflow-hidden border border-white/10 flex items-center justify-center`
             }
           >
             <div
               className={
                 remoteTiles.length >= 2
-                  ? 'absolute inset-0 grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 bg-slate-950'
+                  ? `absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2 p-2 bg-slate-950 ${
+                      isFullscreen ? 'pt-14 pb-20 sm:pt-16 sm:pb-24' : ''
+                    }`
                   : 'absolute inset-0'
               }
             >
-              <div className="relative w-full h-full min-h-[160px] overflow-hidden rounded-2xl">
+              <div
+                className={
+                  remoteTiles.length >= 2
+                    ? 'relative w-full h-full min-h-[130px] overflow-hidden rounded-2xl border border-white/15 bg-slate-900'
+                    : 'relative w-full h-full overflow-hidden'
+                }
+              >
                 <video
                   ref={remoteVideoRef}
                   autoPlay
@@ -2029,9 +2039,11 @@ export default function VideoConsultation({ appointment, currentUser, participan
                   className="absolute inset-0 w-full h-full object-cover"
                 />
                 {remoteTiles[0] && (
-                  <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md border border-white/10 text-left">
-                    <div className="text-[11px] font-bold text-white leading-tight">{remoteTiles[0].name}</div>
-                    <div className="text-[10px] font-semibold text-emerald-300">{remoteTiles[0].roleLabel}</div>
+                  <div className="absolute bottom-2 left-2 right-2 z-10 flex items-end justify-between pointer-events-none">
+                    <div className="px-2 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-white/10 text-left max-w-full">
+                      <div className="text-[11px] font-bold text-white leading-tight truncate">{remoteTiles[0].name}</div>
+                      <div className="text-[9px] font-semibold text-emerald-300 truncate">{remoteTiles[0].roleLabel}</div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -2039,6 +2051,50 @@ export default function VideoConsultation({ appointment, currentUser, participan
               {remoteTiles.slice(1).map((tile) => (
                 <ExtraRemoteVideo key={tile.peerId} tile={tile} sinkId={selectedOutputId} />
               ))}
+
+              {/* Local Video: 4th Corner Grid Tile in Multi-Party (3-4+ people), Floating PiP in 1-to-1 */}
+              <div
+                className={
+                  remoteTiles.length >= 2
+                    ? `relative w-full h-full min-h-[130px] rounded-2xl overflow-hidden border-2 border-emerald-500/60 bg-slate-900 ${
+                        remoteTiles.length === 2 ? 'col-span-2' : ''
+                      }`
+                    : `absolute ${
+                        isFullscreen
+                          ? 'bottom-24 right-3 sm:bottom-24 sm:right-6 w-28 sm:w-48'
+                          : 'bottom-3 right-3 sm:bottom-4 sm:right-4 w-24 sm:w-44'
+                      } aspect-[3/4] sm:aspect-video rounded-xl overflow-hidden border-2 border-emerald-500/60 bg-slate-900 shadow-2xl z-20`
+                }
+              >
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover ${
+                    facingMode === 'user' && !sharingScreen ? 'scale-x-[-1]' : ''
+                  }`}
+                />
+                {(!videoEnabled || !hasRealVideo) && (
+                  <div className="absolute inset-0 bg-slate-900 flex flex-col items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold">
+                    <VideoOff className="w-4 h-4 text-slate-500" />
+                    <span>Camera Off</span>
+                  </div>
+                )}
+                {hasRealVideo && !sharingScreen && (
+                  <button
+                    type="button"
+                    onClick={flipCamera}
+                    className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                    title="Switch Front / Back Camera"
+                  >
+                    <SwitchCamera className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/10 text-[10px] font-bold text-white">
+                  You ({effectiveRole === 'DOCTOR' ? 'Doctor' : effectiveRole === 'SPECIALIST' ? 'Specialist' : effectiveRole === 'RELATIVE' ? 'Relative' : 'Patient'})
+                </div>
+              </div>
             </div>
 
             {/* Top Floating Overlay inside Video Stage (Exit/Enter Fullscreen + Live Info) */}
@@ -2101,42 +2157,6 @@ export default function VideoConsultation({ appointment, currentUser, participan
                 </p>
               </div>
             )}
-
-            {/* Local Video Picture-in-Picture */}
-            <div
-              className={`absolute ${
-                isFullscreen ? 'bottom-24 right-3 sm:bottom-24 sm:right-6 w-28 sm:w-48' : 'bottom-3 right-3 sm:bottom-4 sm:right-4 w-24 sm:w-44'
-              } aspect-[3/4] sm:aspect-video rounded-xl overflow-hidden border-2 border-emerald-500/60 bg-slate-900 shadow-2xl z-20`}
-            >
-              <video
-                ref={localVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover ${
-                  facingMode === 'user' && !sharingScreen ? 'scale-x-[-1]' : ''
-                }`}
-              />
-              {(!videoEnabled || !hasRealVideo) && (
-                <div className="absolute inset-0 bg-slate-900 flex flex-col items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold">
-                  <VideoOff className="w-4 h-4 text-slate-500" />
-                  <span>Camera Off</span>
-                </div>
-              )}
-              {hasRealVideo && !sharingScreen && (
-                <button
-                  type="button"
-                  onClick={flipCamera}
-                  className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-                  title="Switch Front / Back Camera"
-                >
-                  <SwitchCamera className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <span className="absolute bottom-1 left-1.5 text-[9px] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded">
-                You
-              </span>
-            </div>
 
             {/* Fullscreen Slide-In Chat Drawer */}
             {isFullscreen && showFullscreenChat && (
