@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { getConsultationAccessStatus, parseSlotTokenLabel, SLOT_DURATION_MINUTES } from '@/lib/doctor-schedule';
+import { getConsultationAccessStatus, parseSlotTokenLabel } from '@/lib/doctor-schedule';
 import {
   buildAppointmentPatientBrief,
   getSessionQueueState,
@@ -98,7 +98,7 @@ async function authorizeParticipant(appointmentId: string) {
     appointment.timeSlot,
     appointment.doctor?.timeSlots,
     appointment.status,
-    SLOT_DURATION_MINUTES,
+    undefined,
     new Date(),
     {
       isDoctor,

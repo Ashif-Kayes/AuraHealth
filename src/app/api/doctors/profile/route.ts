@@ -226,6 +226,7 @@ async function buildPrivateDoctorProfileResponse(doctorId: string, userId: strin
     isOnLeave: bookingSettings.onLeave,
     bookingMode: bookingSettings.bookingMode,
     maxPerSlot: bookingSettings.maxPerSlot,
+    slotDurationMinutes: bookingSettings.slotDurationMinutes,
     schedule: parseDoctorSchedule(profile.timeSlots, profile.availableDays),
     signatureUrl: resolvedSignature,
     nidNumber: nidInfo.number,
@@ -421,18 +422,28 @@ export async function PUT(req: Request) {
       body.maxPerSlot !== undefined && Number.isFinite(rawMaxPerSlot) && rawMaxPerSlot >= 1 && rawMaxPerSlot <= 30
         ? Math.floor(rawMaxPerSlot)
         : existingSettings.maxPerSlot;
+    const rawSlotDuration = Number(body.slotDurationMinutes);
+    const nextSlotDurationMinutes =
+      body.slotDurationMinutes !== undefined &&
+      Number.isFinite(rawSlotDuration) &&
+      rawSlotDuration >= 15 &&
+      rawSlotDuration <= 720
+        ? Math.floor(rawSlotDuration)
+        : existingSettings.slotDurationMinutes;
 
     if (
       body.schedule !== undefined ||
       body.isOnLeave !== undefined ||
       body.bookingMode !== undefined ||
-      body.maxPerSlot !== undefined
+      body.maxPerSlot !== undefined ||
+      body.slotDurationMinutes !== undefined
     ) {
       profileUpdateData.availableDays = availableDayNames(nextSchedule).join(', ');
       profileUpdateData.timeSlots = serializeDoctorSchedule(nextSchedule, {
         onLeave: nextOnLeave,
         bookingMode: nextBookingMode,
         maxPerSlot: nextMaxPerSlot,
+        slotDurationMinutes: nextSlotDurationMinutes,
       });
     }
 

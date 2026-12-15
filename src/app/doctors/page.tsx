@@ -19,7 +19,14 @@ import {
 import { DoctorProfileData, FamilyMemberData, PrescriptionData } from '@/lib/types';
 import { formatCurrencyBDT } from '@/lib/utils';
 import BackButton from '@/components/BackButton';
-import { currentClinicDate, formatSlotTimeRange, parseDoctorSchedule, weekDayForDate } from '@/lib/doctor-schedule';
+import {
+  currentClinicDate,
+  DEFAULT_SLOT_DURATION_MINUTES,
+  formatSlotDurationLabel,
+  formatSlotTimeRange,
+  parseDoctorSchedule,
+  weekDayForDate,
+} from '@/lib/doctor-schedule';
 import { FAMILY_PROFILE_CHANGE_EVENT, getActiveFamilyProfile } from '@/lib/family-profile';
 
 function DoctorsContent() {
@@ -45,6 +52,7 @@ function DoctorsContent() {
     Record<string, { bookedCount: number; maxPerSlot: number; nextSerial: number | null; isFull: boolean }>
   >({});
   const [bookingDocMode, setBookingDocMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
+  const [bookingSlotDuration, setBookingSlotDuration] = useState<number>(DEFAULT_SLOT_DURATION_MINUTES);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [problemDescription, setProblemDescription] = useState('');
   const [bookingError, setBookingError] = useState('');
@@ -133,14 +141,16 @@ function DoctorsContent() {
             { bookedCount: number; maxPerSlot: number; nextSerial: number | null; isFull: boolean }
           >,
           mode: (data.bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO') as 'AUTO' | 'MANUAL',
+          duration: typeof data.slotDurationMinutes === 'number' ? data.slotDurationMinutes : DEFAULT_SLOT_DURATION_MINUTES,
           fee: data.consultationFee as number,
         };
       })
-      .then(({ slots, details, mode, fee }) => {
+      .then(({ slots, details, mode, duration, fee }) => {
         if (cancelled) return;
         setAvailableBookingSlots(slots);
         setSlotDetails(details);
         setBookingDocMode(mode);
+        setBookingSlotDuration(duration);
         setSelectedSlot((current) => slots.includes(current) ? current : slots[0] || '');
         setBookingDoc((current) => current?.id === bookingDoc.id ? { ...current, consultationFee: fee } : current);
       })
@@ -682,7 +692,7 @@ function DoctorsContent() {
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-xs font-semibold text-slate-300">
-                    Available Sessions (2-Hr Window · Token Queue)
+                    Available Sessions ({formatSlotDurationLabel(bookingSlotDuration)} Window · Token Queue)
                   </label>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
@@ -695,13 +705,13 @@ function DoctorsContent() {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mb-2">
-                  প্রতিটি স্লটের সময়কাল ২ ঘণ্টা—এই ২ ঘণ্টার মধ্যে আপনার টোকেন সিরিয়াল অনুযায়ী ভিডিও কলে কথা বলতে পারবেন।
+                  প্রতিটি স্লটের সময়কাল {formatSlotDurationLabel(bookingSlotDuration)} — এই সময়ের মধ্যে সিরিয়াল টোকেন অনুযায়ী ভিডিও কলে কথা বলতে পারবেন।
                 </p>
                 {availabilityLoading ? <p className="text-[11px] text-slate-400">Checking booked tokens…</p> : bookingSlots.length ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {bookingSlots.map((trimmed) => {
                     const isSelected = selectedSlot === trimmed;
                     const detail = slotDetails[trimmed];
-                    const rangeLabel = formatSlotTimeRange(trimmed);
+                    const rangeLabel = formatSlotTimeRange(trimmed, bookingSlotDuration);
                     return (
                       <button
                         key={trimmed}

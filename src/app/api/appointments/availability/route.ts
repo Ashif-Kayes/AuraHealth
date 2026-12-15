@@ -35,6 +35,7 @@ export async function GET(req: Request) {
         slotDetails: {},
         bookingMode: settings.bookingMode,
         maxPerSlot: settings.maxPerSlot,
+        slotDurationMinutes: settings.slotDurationMinutes,
         consultationFee: doctor.consultationFee,
         isOnLeave: true,
       });
@@ -71,7 +72,7 @@ export async function GET(req: Request) {
     const bookedSlots: string[] = [];
 
     for (const slot of schedule[day]) {
-      const bookableTime = isSlotBookableAtTime(date, slot, now);
+      const bookableTime = isSlotBookableAtTime(date, slot, now, doctor.timeSlots);
       if (!bookableTime) continue;
 
       const bookedCount = slotCounts.get(slot) || 0;
@@ -103,6 +104,7 @@ export async function GET(req: Request) {
       slotDetails,
       bookingMode: settings.bookingMode,
       maxPerSlot: settings.maxPerSlot,
+      slotDurationMinutes: settings.slotDurationMinutes,
       consultationFee: doctor.consultationFee,
       isOnLeave: false,
     });

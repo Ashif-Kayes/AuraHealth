@@ -31,7 +31,7 @@ import VitalTracker from '@/components/VitalTracker';
 import MedicalVault from '@/components/MedicalVault';
 import { ActiveFamilyProfile, AppointmentData, PrescriptionMedicine, UserSession } from '@/lib/types';
 import { writeCachedUser } from '@/lib/client-auth-cache';
-import { currentClinicDate, getConsultationAccessStatus, SLOT_DURATION_MINUTES } from '@/lib/doctor-schedule';
+import { currentClinicDate, getConsultationAccessStatus } from '@/lib/doctor-schedule';
 
 // Lazy-load 3D Three.js BodyMap so Dashboard renders instantaneously right after Sign In
 const BodyMap = dynamic(() => import('@/components/BodyMap'), {
@@ -75,11 +75,11 @@ export default function DashboardPage() {
     if (activeList.length === 0) return null;
     const confirmed = activeList.filter((a) => a.status === 'CONFIRMED');
     const live = confirmed.find(
-      (a) => getConsultationAccessStatus(a.appointmentDate, a.timeSlot, a.doctor?.timeSlots, a.status, SLOT_DURATION_MINUTES, currentNow).code === 'LIVE_WINDOW'
+      (a) => getConsultationAccessStatus(a.appointmentDate, a.timeSlot, a.doctor?.timeSlots, a.status, undefined, currentNow).code === 'LIVE_WINDOW'
     );
     if (live) return live;
     const early = confirmed.find(
-      (a) => getConsultationAccessStatus(a.appointmentDate, a.timeSlot, a.doctor?.timeSlots, a.status, SLOT_DURATION_MINUTES, currentNow).code === 'TOO_EARLY'
+      (a) => getConsultationAccessStatus(a.appointmentDate, a.timeSlot, a.doctor?.timeSlots, a.status, undefined, currentNow).code === 'TOO_EARLY'
     );
     if (early) return early;
     const pending = activeList.find((a) => a.status === 'PENDING');
@@ -572,7 +572,7 @@ export default function DashboardPage() {
                   apt.timeSlot,
                   apt.doctor?.timeSlots ?? user.doctorProfile?.timeSlots,
                   apt.status,
-                  SLOT_DURATION_MINUTES,
+                  undefined,
                   now,
                   {
                     isDoctor: true,
@@ -1230,7 +1230,7 @@ export default function DashboardPage() {
                     apt.timeSlot,
                     apt.doctor?.timeSlots,
                     apt.status,
-                    SLOT_DURATION_MINUTES,
+                    undefined,
                     now,
                     apt.queueInfo
                       ? {

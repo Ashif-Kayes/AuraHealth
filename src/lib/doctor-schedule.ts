@@ -5,11 +5,13 @@ export type WeeklySchedule = Record<WeekDay, string[]>;
 export type BookingMode = 'AUTO' | 'MANUAL';
 export const CLINIC_TIME_ZONE = 'Asia/Dhaka';
 export const DEFAULT_MAX_PER_SLOT = 8;
+export const DEFAULT_SLOT_DURATION_MINUTES = 120;
 
 export interface DoctorBookingSettings {
   onLeave: boolean;
   bookingMode: BookingMode;
   maxPerSlot: number;
+  slotDurationMinutes: number;
 }
 
 export function currentClinicDate(date = new Date()) {
@@ -82,6 +84,7 @@ export function getDoctorBookingSettings(timeSlots?: string | null): DoctorBooki
     onLeave: false,
     bookingMode: 'AUTO',
     maxPerSlot: DEFAULT_MAX_PER_SLOT,
+    slotDurationMinutes: DEFAULT_SLOT_DURATION_MINUTES,
   };
   if (!timeSlots) return defaults;
   try {
@@ -89,10 +92,16 @@ export function getDoctorBookingSettings(timeSlots?: string | null): DoctorBooki
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults;
     const rawMax = Number(parsed._maxPerSlot);
     const maxPerSlot = Number.isFinite(rawMax) && rawMax >= 1 && rawMax <= 30 ? Math.floor(rawMax) : DEFAULT_MAX_PER_SLOT;
+    const rawDuration = Number(parsed._slotDurationMinutes);
+    const slotDurationMinutes =
+      Number.isFinite(rawDuration) && rawDuration >= 15 && rawDuration <= 720
+        ? Math.floor(rawDuration)
+        : DEFAULT_SLOT_DURATION_MINUTES;
     return {
       onLeave: parsed._onLeave === true,
       bookingMode: parsed._bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO',
       maxPerSlot,
+      slotDurationMinutes,
     };
   } catch {
     return defaults;
@@ -107,11 +116,17 @@ export function serializeDoctorSchedule(
     typeof options === 'boolean' ? { onLeave: options } : options;
   const rawMax = Number(opts.maxPerSlot);
   const maxPerSlot = Number.isFinite(rawMax) && rawMax >= 1 && rawMax <= 30 ? Math.floor(rawMax) : DEFAULT_MAX_PER_SLOT;
+  const rawDuration = Number(opts.slotDurationMinutes);
+  const slotDurationMinutes =
+    Number.isFinite(rawDuration) && rawDuration >= 15 && rawDuration <= 720
+      ? Math.floor(rawDuration)
+      : DEFAULT_SLOT_DURATION_MINUTES;
   return JSON.stringify({
     ...schedule,
     _onLeave: Boolean(opts.onLeave),
     _bookingMode: opts.bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO',
     _maxPerSlot: maxPerSlot,
+    _slotDurationMinutes: slotDurationMinutes,
   });
 }
 
@@ -119,7 +134,15 @@ export function availableDayNames(schedule: WeeklySchedule): WeekDay[] {
   return WEEK_DAYS.filter((day) => schedule[day].length > 0);
 }
 
-export const SLOT_DURATION_MINUTES = 120;
+export const SLOT_DURATION_MINUTES = DEFAULT_SLOT_DURATION_MINUTES;
+
+export function formatSlotDurationLabel(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '2 hrs';
+  if (minutes < 60) return `${minutes} min`;
+  const hrs = minutes / 60;
+  if (Number.isInteger(hrs)) return `${hrs} hr${hrs > 1 ? 's' : ''}`;
+  return `${Number(hrs.toFixed(1))} hrs`;
+}
 
 /**
  * Formats a start slot like `"11:00 AM"` into a 2-hour window label like `"11:00 AM – 01:00 PM"`.
@@ -244,16 +267,21 @@ export function getConsultationAccessStatus(
   timeSlot: string,
   doctorTimeSlotsJson?: string | null,
   status = 'CONFIRMED',
-  slotDurationMinutes = SLOT_DURATION_MINUTES,
+  slotDurationMinutes?: number,
   now = new Date(),
   queueCtx?: ConsultationQueueContext
 ): ConsultationAccessStatus {
-  const doctorOnLeave = isDoctorOnLeave(doctorTimeSlotsJson);
+  const settings = getDoctorBookingSettings(doctorTimeSlotsJson);
+  const doctorOnLeave = settings.onLeave;
+  const effectiveDuration =
+    typeof slotDurationMinutes === 'number' && Number.isFinite(slotDurationMinutes) && slotDurationMinutes >= 15
+      ? slotDurationMinutes
+      : settings.slotDurationMinutes;
   const { baseSlot, serialNumber } = parseSlotTokenLabel(timeSlot);
   const effectiveSerial = queueCtx?.mySerial ?? serialNumber;
   const extraMins = queueCtx?.extendedMinutes && queueCtx.extendedMinutes > 0 ? queueCtx.extendedMinutes : 0;
   const start = parseAppointmentSlotDateTime(appointmentDate, baseSlot);
-  const end = start ? new Date(start.getTime() + (slotDurationMinutes + extraMins) * 60_000) : null;
+  const end = start ? new Date(start.getTime() + (effectiveDuration + extraMins) * 60_000) : null;
   const startsAtIso = start ? start.toISOString() : null;
   const endsAtIso = end ? end.toISOString() : null;
 
@@ -406,8 +434,14 @@ export function getConsultationAccessStatus(
   };
 }
 
-export function isSlotBookableAtTime(dateStr: string, timeSlot: string, now = new Date()): boolean {
+export function isSlotBookableAtTime(
+  dateStr: string,
+  timeSlot: string,
+  now = new Date(),
+  doctorTimeSlotsJson?: string | null
+): boolean {
   const start = parseAppointmentSlotDateTime(dateStr, timeSlot);
   if (!start) return false;
-  return start.getTime() + SLOT_DURATION_MINUTES * 60_000 > now.getTime();
+  const duration = getDoctorBookingSettings(doctorTimeSlotsJson).slotDurationMinutes;
+  return start.getTime() + duration * 60_000 > now.getTime();
 }

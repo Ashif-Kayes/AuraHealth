@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { hashPassword } from '@/lib/auth';
 import { isHeicImageDataUrl, normalizeBrowserImageDataUrl } from '@/lib/image-normalize';
+import { emptyWeeklySchedule, serializeDoctorSchedule } from '@/lib/doctor-schedule';
 
 function isValidMediaInput(value: unknown, allowPdf = false): value is string {
   if (typeof value !== 'string') return false;
@@ -159,6 +160,8 @@ export async function POST(req: Request) {
           consultationFee: consultationFee ? parseFloat(consultationFee) : 800,
           experienceYears: experienceYears ? parseInt(experienceYears, 10) : 3,
           bio: bio || '',
+          availableDays: '',
+          timeSlots: serializeDoctorSchedule(emptyWeeklySchedule()),
           verificationStatus: 'PENDING', // Strict rule: starts in PENDING status
         },
       });

@@ -28,7 +28,14 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { emptyWeeklySchedule, WEEK_DAYS, WeekDay, WeeklySchedule } from '@/lib/doctor-schedule';
+import {
+  emptyWeeklySchedule,
+  formatSlotDurationLabel,
+  formatSlotTimeRange,
+  WEEK_DAYS,
+  WeekDay,
+  WeeklySchedule,
+} from '@/lib/doctor-schedule';
 import BackButton from '@/components/BackButton';
 import { formatCurrencyBDT } from '@/lib/utils';
 import { readCachedUser, writeCachedUser } from '@/lib/client-auth-cache';
@@ -49,27 +56,18 @@ const DEPARTMENT_OPTIONS = [
   'Ophthalmology',
 ];
 
-const MORNING_PRESET = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM'];
-const EVENING_PRESET = ['05:00 PM', '06:00 PM', '07:00 PM', '08:00 PM'];
-const QUICK_SLOT_OPTIONS = [
-  '08:00 AM',
-  '09:00 AM',
-  '09:30 AM',
-  '10:00 AM',
-  '10:30 AM',
-  '11:00 AM',
-  '11:30 AM',
-  '12:00 PM',
-  '02:00 PM',
-  '03:00 PM',
-  '04:00 PM',
-  '04:30 PM',
-  '05:00 PM',
-  '06:00 PM',
-  '07:00 PM',
-  '08:00 PM',
-  '09:00 PM',
-  '10:00 PM',
+const SLOT_DURATION_OPTIONS = [
+  { value: 30, label: '30 Minutes' },
+  { value: 60, label: '1 Hour' },
+  { value: 90, label: '1.5 Hours' },
+  { value: 120, label: '2 Hours' },
+  { value: 180, label: '3 Hours' },
+  { value: 240, label: '4 Hours' },
+  { value: 300, label: '5 Hours' },
+  { value: 360, label: '6 Hours' },
+  { value: 480, label: '8 Hours' },
+  { value: 600, label: '10 Hours' },
+  { value: 720, label: '12 Hours' },
 ];
 const FALLBACK_DOCTOR_AVATAR = 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200';
 
@@ -154,9 +152,13 @@ export default function DoctorProfileSettingsPage() {
   const [schedule, setSchedule] = useState<WeeklySchedule>(emptyWeeklySchedule());
   const [draftTimes, setDraftTimes] = useState<Record<string, string>>({});
   const [quickPickerDay, setQuickPickerDay] = useState<WeekDay | null>(null);
+  const [manualHour, setManualHour] = useState('11');
+  const [manualMinute, setManualMinute] = useState('00');
+  const [manualPeriod, setManualPeriod] = useState<'AM' | 'PM'>('AM');
   const timeInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [bookingMode, setBookingMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
   const [maxPerSlot, setMaxPerSlot] = useState('8');
+  const [slotDurationMinutes, setSlotDurationMinutes] = useState('120');
 
   // Private & Confidential Fields
   const [email, setEmail] = useState('');
@@ -199,6 +201,7 @@ export default function DoctorProfileSettingsPage() {
     setIsOnLeave(Boolean(p.isOnLeave));
     setBookingMode(p.bookingMode === 'MANUAL' ? 'MANUAL' : 'AUTO');
     setMaxPerSlot(String(p.maxPerSlot ?? 8));
+    setSlotDurationMinutes(String(p.slotDurationMinutes ?? 120));
     if (p.schedule) setSchedule(p.schedule as WeeklySchedule);
     setSignatureUrl(String(p.signatureUrl || ''));
     setNidNumber(String(p.nidNumber || ''));
@@ -272,8 +275,11 @@ export default function DoctorProfileSettingsPage() {
   const addTime = (day: WeekDay) => {
     const value = draftTimes[day];
     if (!value) {
-      setQuickPickerDay((prev) => (prev === day ? null : day));
+      try {
+        (timeInputRefs.current[day] as HTMLInputElement & { showPicker?: () => void })?.showPicker?.();
+      } catch {}
       timeInputRefs.current[day]?.focus();
+      setQuickPickerDay((prev) => (prev === day ? null : day));
       setError('');
       return;
     }
@@ -281,15 +287,6 @@ export default function DoctorProfileSettingsPage() {
     addSlotLabel(day, label);
     setDraftTimes((prev) => ({ ...prev, [day]: '' }));
     setQuickPickerDay(null);
-  };
-
-  const applyPresetToDay = (day: WeekDay, preset: string[]) => {
-    setSchedule((prev) => ({
-      ...prev,
-      [day]: Array.from(new Set([...prev[day], ...preset])).sort((a, b) =>
-        timeInputValue(a).localeCompare(timeInputValue(b))
-      ),
-    }));
   };
 
   const copyDaySlotsToTargets = (sourceDay: WeekDay, targetDays: readonly WeekDay[]) => {
@@ -438,6 +435,7 @@ export default function DoctorProfileSettingsPage() {
           isOnLeave,
           bookingMode,
           maxPerSlot: Number(maxPerSlot) || 8,
+          slotDurationMinutes: Number(slotDurationMinutes) || 120,
           schedule,
           signatureUrl: signatureUrl || '',
           nidNumber: nidNumber.trim(),
@@ -812,7 +810,7 @@ export default function DoctorProfileSettingsPage() {
             <form onSubmit={saveSettings} className="glass-card rounded-3xl p-5 sm:p-6 border border-white/10 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
                 <span className="text-sm font-bold text-white">Weekly Consultation Slots</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -831,11 +829,24 @@ export default function DoctorProfileSettingsPage() {
                     <Copy className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Mon → All</span>
                   </button>
+                  {WEEK_DAYS.some((d) => schedule[d].length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSchedule(emptyWeeklySchedule());
+                        setSuccess('All weekly slots cleared. Add your custom times or click Save Schedule.');
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear All</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Queue & Booking Mode Controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+              {/* Queue, Duration & Booking Mode Controls */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 p-4 rounded-2xl bg-white/[0.03] border border-white/10">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-300">
                     Booking Approval Mode
@@ -873,6 +884,26 @@ export default function DoctorProfileSettingsPage() {
 
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-300">
+                    Slot Duration (সময়কাল)
+                  </label>
+                  <select
+                    value={slotDurationMinutes}
+                    onChange={(e) => setSlotDurationMinutes(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-sm text-white focus:outline-none focus:border-cyan-500"
+                  >
+                    {SLOT_DURATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={String(opt.value)}>
+                        {opt.label} per slot
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400">
+                    বেশি সময় ফ্রি থাকলে স্লটের সময়কাল বাড়িয়ে নিতে পারবেন (যেমন ৩-৬ ঘণ্টা)।
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-300">
                     Max Patients Per Slot (Token Limit)
                   </label>
                   <select
@@ -880,14 +911,14 @@ export default function DoctorProfileSettingsPage() {
                     onChange={(e) => setMaxPerSlot(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-sm text-white focus:outline-none focus:border-emerald-500"
                   >
-                    {[1, 2, 4, 6, 8, 10, 12, 15, 20].map((num) => (
+                    {[1, 2, 4, 6, 8, 10, 12, 15, 20, 25, 30].map((num) => (
                       <option key={num} value={String(num)}>
-                        {num} Patient{num > 1 ? 's' : ''} per 2-hour session
+                        {num} Patient{num > 1 ? 's' : ''} per {formatSlotDurationLabel(Number(slotDurationMinutes) || 120)} slot
                       </option>
                     ))}
                   </select>
                   <p className="text-[11px] text-slate-400">
-                    প্রতিটি সেশনের সময়কাল ২ ঘণ্টা (যেমন 11:00 AM – 01:00 PM) এবং এই সময়ে সর্বোচ্চ {maxPerSlot} জন সিরিয়াল টোকেন অনুযায়ী ভিডিও কলে কথা বলতে পারবেন।
+                    একটি স্লটে সর্বোচ্চ {maxPerSlot} জন সিরিয়াল টোকেন অনুযায়ী ভিডিও কলে কথা বলতে পারবেন।
                   </p>
                 </div>
               </div>
@@ -898,20 +929,6 @@ export default function DoctorProfileSettingsPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-white w-24">{day}</span>
-                        <button
-                          type="button"
-                          onClick={() => applyPresetToDay(day, MORNING_PRESET)}
-                          className="px-2 py-0.5 rounded-md bg-cyan-500/10 hover:bg-cyan-500/20 text-[11px] font-semibold text-cyan-300 cursor-pointer"
-                        >
-                          + Morning
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applyPresetToDay(day, EVENING_PRESET)}
-                          className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-semibold text-emerald-300 cursor-pointer"
-                        >
-                          + Evening
-                        </button>
                         {schedule[day].length > 0 && (
                           <button
                             type="button"
@@ -958,10 +975,10 @@ export default function DoctorProfileSettingsPage() {
                     </div>
 
                     {quickPickerDay === day && (
-                      <div className="rounded-xl border border-cyan-500/25 bg-slate-950/60 p-3 space-y-2">
+                      <div className="rounded-xl border border-cyan-500/25 bg-slate-950/60 p-3 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-cyan-300">
-                            {day}-র জন্য একটি টাইম সিলেক্ট করুন (অথবা বক্সে কাস্টম সময় লিখে Add দিন):
+                            {day}-র জন্য সময় সেট করে যোগ করুন:
                           </span>
                           <button
                             type="button"
@@ -972,25 +989,52 @@ export default function DoctorProfileSettingsPage() {
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {QUICK_SLOT_OPTIONS.map((slot) => {
-                            const exists = schedule[day].includes(slot);
-                            return (
-                              <button
-                                key={slot}
-                                type="button"
-                                disabled={exists}
-                                onClick={() => addSlotLabel(day, slot)}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
-                                  exists
-                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300/60 cursor-not-allowed'
-                                    : 'bg-white/5 hover:bg-emerald-500/20 border-white/10 hover:border-emerald-500/40 text-slate-200 cursor-pointer'
-                                }`}
-                              >
-                                {exists ? `✓ ${slot}` : `+ ${slot}`}
-                              </button>
-                            );
-                          })}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label="Hour"
+                            value={manualHour}
+                            onChange={(e) => setManualHour(e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-xs text-white"
+                          >
+                            {Array.from({ length: 12 }, (_, idx) => String(idx + 1).padStart(2, '0')).map((h) => (
+                              <option key={h} value={h}>
+                                {h}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-slate-400 font-bold">:</span>
+                          <select
+                            aria-label="Minute"
+                            value={manualMinute}
+                            onChange={(e) => setManualMinute(e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-xs text-white"
+                          >
+                            {['00', '15', '30', '45'].map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="AM or PM"
+                            value={manualPeriod}
+                            onChange={(e) => setManualPeriod(e.target.value as 'AM' | 'PM')}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/10 text-xs text-white"
+                          >
+                            <option value="AM">AM</option>
+                            <option value="PM">PM</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addSlotLabel(day, `${manualHour}:${manualMinute} ${manualPeriod}`);
+                              setQuickPickerDay(null);
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add Slot</span>
+                          </button>
                         </div>
                       </div>
                     )}
@@ -1005,7 +1049,7 @@ export default function DoctorProfileSettingsPage() {
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-xs font-semibold text-emerald-200"
                           >
                             <Clock className="w-3 h-3" />
-                            <span>{slot}</span>
+                            <span>{formatSlotTimeRange(slot, Number(slotDurationMinutes) || 120)}</span>
                             <button
                               type="button"
                               aria-label={`Remove ${slot} on ${day}`}

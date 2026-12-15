@@ -34,7 +34,6 @@ import {
   ConsultationAccessStatus,
   getConsultationAccessStatus,
   parseDoctorSchedule,
-  SLOT_DURATION_MINUTES,
   WEEK_DAYS,
 } from '@/lib/doctor-schedule';
 
@@ -246,7 +245,7 @@ export default function ConsultationPage() {
       appointment.timeSlot,
       appointment.doctor?.timeSlots,
       appointment.status,
-      SLOT_DURATION_MINUTES,
+      undefined,
       now,
       queueInfo
         ? {

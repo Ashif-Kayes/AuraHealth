@@ -112,6 +112,7 @@ export async function GET(req: Request) {
         isOnLeave: isDoctorOnLeave(doc.timeSlots),
         bookingMode: settings.bookingMode,
         maxPerSlot: settings.maxPerSlot,
+        slotDurationMinutes: settings.slotDurationMinutes,
       };
     });
 

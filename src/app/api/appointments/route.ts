@@ -585,7 +585,7 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    if (!isSlotBookableAtTime(appointmentDate, baseSlot)) {
+    if (!isSlotBookableAtTime(appointmentDate, baseSlot, new Date(), doctor.timeSlots)) {
       return NextResponse.json(
         { error: 'That time slot has already ended. Please choose an upcoming time slot.' },
         { status: 400 }
