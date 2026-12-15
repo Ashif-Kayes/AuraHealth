@@ -358,10 +358,18 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       if (hasHeadset) {
         const outChanged = Boolean(btOut?.deviceId && btOut.deviceId !== activeBtOutIdRef.current);
         const micChanged = Boolean(btIn?.deviceId && btIn.deviceId !== activeBtMicIdRef.current);
-        if (audioRouteRef.current !== 'bluetooth' || outChanged || micChanged || snapshotChanged) {
+        const currentAudio = localStreamRef.current?.getAudioTracks()[0];
+        const trackUnhealthy = !currentAudio || currentAudio.readyState !== 'live';
+        if (audioRouteRef.current !== 'bluetooth' || outChanged || micChanged || trackUnhealthy) {
           activeBtOutIdRef.current = btOut?.deviceId || activeBtOutIdRef.current;
           activeBtMicIdRef.current = btIn?.deviceId || activeBtMicIdRef.current;
-          await switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, audioRouteRef.current === 'bluetooth', true);
+          await switchAudioRouteRef.current(
+            'bluetooth',
+            btOut?.deviceId,
+            btIn?.deviceId,
+            audioRouteRef.current === 'bluetooth',
+            audioRouteRef.current !== 'bluetooth' || micChanged || trackUnhealthy
+          );
         }
       } else if (audioRouteRef.current === 'bluetooth') {
         activeBtOutIdRef.current = null;
@@ -456,6 +464,32 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       if (additions.length === 0) return prev;
       return [...prev, ...additions];
     });
+  }, []);
+
+  const syncOutgoingAudioSender = useCallback(async () => {
+    const liveAudio = localStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live');
+    if (!liveAudio) return;
+    liveAudio.enabled = audioEnabledRef.current;
+
+    const outgoing = outgoingStreamRef.current;
+    if (outgoing) {
+      outgoing.getAudioTracks().forEach((t) => {
+        if (t !== liveAudio) outgoing.removeTrack(t);
+      });
+      if (!outgoing.getAudioTracks().includes(liveAudio)) {
+        outgoing.addTrack(liveAudio);
+      }
+    }
+
+    const pc = callRef.current?.peerConnection;
+    if (!pc) return;
+    const audioSender =
+      pc.getSenders().find((s) => s.track?.kind === 'audio') ||
+      pc.getTransceivers?.().find((t) => t.receiver?.track?.kind === 'audio')?.sender ||
+      pc.getSenders().find((s) => !s.track);
+    if (audioSender && audioSender.track !== liveAudio) {
+      await audioSender.replaceTrack(liveAudio).catch(() => {});
+    }
   }, []);
 
   const playRemoteStream = useCallback(async (stream: MediaStream) => {
@@ -575,6 +609,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
           clearTimeout(callTimeout);
           callTimeout = null;
         }
+        void syncOutgoingAudioSender();
         void playRemoteStream(remoteStream);
       });
 
@@ -769,33 +804,40 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       setHasRealVideo(Boolean(localStream?.getVideoTracks().length));
       setHasRealAudio(Boolean(localStream?.getAudioTracks().length));
 
-      // Attach auto-recovery if Bluetooth headset mic dies mid-call, and sync initial BT state
+      // Sync initial Bluetooth or Speakerphone BEFORE creating Peer & outgoing WebRTC stream
+      // so the WebRTC sender never binds to a stopped initial audio track.
       const initialAudioTrack = localStream?.getAudioTracks()[0];
       if (initialAudioTrack) {
         initialAudioTrack.onended = () => {
           if (!disposed) {
-            void switchAudioRouteRef.current('speaker');
+            void switchAudioRouteRef.current('speaker', undefined, undefined, true, true);
           }
         };
       }
-      void refreshMediaDevices().then(({ outputs, inputs }) => {
-        if (disposed) return;
-        const btOut = pickBluetoothDevice(outputs);
-        const btIn = pickBluetoothDevice(inputs);
-        if (btOut || btIn) {
-          audioRouteRef.current = 'bluetooth';
-          setAudioRoute('bluetooth');
-          activeBtOutIdRef.current = btOut?.deviceId || null;
-          activeBtMicIdRef.current = btIn?.deviceId || null;
-          void switchAudioRouteRef.current('bluetooth', btOut?.deviceId, btIn?.deviceId, true, true);
-        } else {
-          // Ensure normal speakerphone route (not quiet earpiece) on mobile when no headset is connected
-          const hasAndroidSpeakerphone = inputs.some((d) => /speakerphone/i.test(d.label));
-          if (hasAndroidSpeakerphone) {
-            void switchAudioRouteRef.current('speaker', undefined, undefined, true, true);
-          }
+      const { outputs: initOutputs, inputs: initInputs } = await refreshMediaDevices();
+      if (disposed) {
+        localStream?.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const initBtOut = pickBluetoothDevice(initOutputs);
+      const initBtIn = pickBluetoothDevice(initInputs);
+      if (initBtOut || initBtIn) {
+        audioRouteRef.current = 'bluetooth';
+        setAudioRoute('bluetooth');
+        activeBtOutIdRef.current = initBtOut?.deviceId || null;
+        activeBtMicIdRef.current = initBtIn?.deviceId || null;
+        await switchAudioRouteRef.current('bluetooth', initBtOut?.deviceId, initBtIn?.deviceId, true, true);
+      } else {
+        const hasAndroidSpeakerphone = initInputs.some((d) => /speakerphone/i.test(d.label));
+        if (hasAndroidSpeakerphone) {
+          await switchAudioRouteRef.current('speaker', undefined, undefined, true, true);
         }
-      });
+      }
+      if (disposed) {
+        localStreamRef.current?.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      localStream = localStreamRef.current;
 
       if (localVideoRef.current && localStream) {
         localVideoRef.current.srcObject = localStream;
@@ -926,7 +968,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
       teardown();
       teardownRef.current = () => {};
     };
-  }, [appointment.id, currentUser.role, reconnectTick, mergeRelayMessages, playRemoteStream]);
+  }, [appointment.id, currentUser.role, reconnectTick, mergeRelayMessages, playRemoteStream, syncOutgoingAudioSender]);
 
   const handleManualReconnect = () => {
     teardownRef.current();
@@ -1173,24 +1215,40 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
                 void switchAudioRouteRef.current('speaker', undefined, undefined, false, true);
               };
               if (!localStreamRef.current) localStreamRef.current = new MediaStream();
-              if (!outgoingStreamRef.current) outgoingStreamRef.current = new MediaStream();
               localStreamRef.current.addTrack(newAudioTrack);
-              outgoingStreamRef.current.addTrack(newAudioTrack);
-              newAudioTrack.enabled = audioEnabledRef.current;
-
-              const pc = callRef.current?.peerConnection;
-              const audioSender =
-                pc?.getSenders().find((s) => s.track?.kind === 'audio') ||
-                pc?.getTransceivers?.().find((t) => t.receiver?.track?.kind === 'audio')?.sender;
-              if (audioSender) {
-                await audioSender.replaceTrack(newAudioTrack).catch(() => {});
-              }
+              await syncOutgoingAudioSender();
               setHasRealAudio(true);
               if (targetMic?.deviceId) {
                 setSelectedMicId(targetMic.deviceId);
                 activeBtMicIdRef.current = target === 'bluetooth' ? targetMic.deviceId : null;
               }
               micSwitched = true;
+
+              // Safety net: if a Bluetooth headset mic connects muted/unusable on this OS (one-way A2DP only),
+              // automatically fall back to the OS default mic while keeping Bluetooth headphone playback active.
+              if (target === 'bluetooth' && targetMic?.deviceId) {
+                setTimeout(() => {
+                  const stillUsingThis = localStreamRef.current?.getAudioTracks()[0] === newAudioTrack;
+                  if (stillUsingThis && (newAudioTrack.muted || newAudioTrack.readyState !== 'live')) {
+                    void (async () => {
+                      try {
+                        const fallbackStream = await navigator.mediaDevices.getUserMedia({
+                          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+                          video: false,
+                        });
+                        const fbTrack = fallbackStream.getAudioTracks()[0];
+                        if (fbTrack && localStreamRef.current) {
+                          newAudioTrack.onended = null;
+                          localStreamRef.current.removeTrack(newAudioTrack);
+                          newAudioTrack.stop();
+                          localStreamRef.current.addTrack(fbTrack);
+                          await syncOutgoingAudioSender();
+                        }
+                      } catch {}
+                    })();
+                  }
+                }, 1600);
+              }
             }
           } catch {}
         }
@@ -1223,7 +1281,7 @@ export default function VideoConsultation({ appointment, currentUser }: Props) {
         audioSwitchInFlightRef.current = false;
       }
     },
-    [refreshMediaDevices]
+    [refreshMediaDevices, syncOutgoingAudioSender]
   );
 
   useEffect(() => {
